@@ -1,0 +1,3 @@
+dist-worker.js
+node_modules/
+.wrangler/

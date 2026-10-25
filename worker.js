@@ -1,3 +1,4 @@
+import { withSecurity } from "./security.js";
 const FILES = {}; // BUILD_FILES
 const ROUTES = {
   "/index.html": "index.html",
@@ -107,7 +108,7 @@ async function sourceProxy(src, symbol) {
   return null;
 }
 
-export default {
+const app = {
   async fetch(req) {
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
     const url = new URL(req.url);
@@ -141,3 +142,9 @@ export default {
     return new Response(file.body, { headers: { ...cors, "content-type": file.mime, "cache-control": "no-store" } });
   },
 };
+
+// 2026-10-25: per-IP rate limits on the upstream proxy routes (open CORS relay), scanner jail + canary, sec logs.
+function classify(url) {
+  return /^\/(yahoo|source)/.test(url.pathname) ? "heavy" : "static";
+}
+export default { fetch: withSecurity(app.fetch.bind(app), { appName: "Finance Scan", classify }) };

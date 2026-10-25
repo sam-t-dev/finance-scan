@@ -1,0 +1,33 @@
+# Deploy: node build-worker.mjs && npx wrangler deploy   (secret OM_KEY is kept by Cloudflare across deploys)
+name = "finance-scan-proxy"
+main = "dist-worker.js"
+compatibility_date = "2026-01-01"
+account_id = "3abd456608b131abe13a2b9598ab27eb"
+workers_dev = true
+
+[vars]
+GEO_HOME = "AU"
+GEO_BLOCK = ""
+
+# 2026-10-25 security: per-IP rate limits (per Cloudflare location). Upstream proxy routes are "heavy".
+[[ratelimits]]
+name = "RL_HEAVY"
+namespace_id = "7401"
+simple = { limit = 60, period = 60 }
+
+[[ratelimits]]
+name = "RL_HEAVY_X"
+namespace_id = "7402"
+simple = { limit = 30, period = 60 }
+
+[[ratelimits]]
+name = "RL_STATIC"
+namespace_id = "7403"
+simple = { limit = 300, period = 60 }
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+invocation_logs = false
