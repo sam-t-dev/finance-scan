@@ -15,12 +15,57 @@ const ROUTES = {
 };
 
 const ALLOW_ORIGIN = "*";
+
+const active = new Map(); // ip -> count
+const MAX_CONCURRENT = 12;
+
+function ipOf(req) {
+  return req.headers.get("cf-connecting-ip") || "0.0.0.0";
+}
+
+function acquire(ip) {
+  const n = active.get(ip) || 0;
+  if (n >= MAX_CONCURRENT) return false;
+  active.set(ip, n + 1);
+  return true;
+}
+
+function release(ip) {
+  const n = (active.get(ip) || 1) - 1;
+  if (n <= 0) active.delete(ip);
+  else active.set(ip, n);
+}
+
 const cors = {
   "Access-Control-Allow-Origin": ALLOW_ORIGIN,
   "Access-Control-Allow-Headers": "content-type",
   "Access-Control-Allow-Methods": "GET,OPTIONS",
 };
 const QUOTE_MODULES = "price,summaryDetail,defaultKeyStatistics,financialData,earningsHistory,calendarEvents,earnings";
+
+const CACHE_TTL = 90; // seconds for yahoo/source responses
+
+async function cachedFetch(request, upstreamFn) {
+  const cache = caches.default;
+  const cacheKey = new Request(request.url, request);
+  let hit = await cache.match(cacheKey);
+  if (hit) return hit;
+  const res = await upstreamFn();
+  if (res && res.ok) {
+    const toCache = new Response(res.body, res);
+    toCache.headers.set("Cache-Control", "public, max-age=" + CACHE_TTL);
+    ctxWait(cache.put(cacheKey, toCache.clone()));
+    return toCache;
+  }
+  return res;
+}
+
+function ctxWait(p) {
+  // best-effort; ignore if no ctx
+  if (typeof ctx !== "undefined" && ctx && ctx.waitUntil) ctx.waitUntil(p);
+  else p.catch(() => {});
+}
+
 
 function cookieHeader(res) {
   const list = typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie().slice() : [];
@@ -109,32 +154,65 @@ async function sourceProxy(src, symbol) {
 }
 
 const app = {
-  async fetch(req) {
+  async fetch(req, env, ctx) {
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
     const url = new URL(req.url);
+    // Cache layer for expensive upstream proxy routes
+    if (url.pathname.startsWith("/yahoo/") || url.pathname.startsWith("/source")) {
+      const cache = caches.default;
+      const cacheKey = new Request(url.toString(), { method: "GET" });
+      const hit = await cache.match(cacheKey);
+      if (hit) return hit;
+      const ip = ipOf(req);
+      if (!acquire(ip)) {
+        return new Response(JSON.stringify({ error: "Too many concurrent requests" }), {
+          status: 429,
+          headers: { ...cors, "content-type": "application/json", "retry-after": "2" }
+        });
+      }
+      try {
+        // fall through to normal proxy handling; release in finally after response built
+        req._releaseIp = ip;
+      } catch (e) { release(ip); throw e; }
+    }
     if (url.pathname.startsWith("/yahoo/chart")) {
       const symbol = url.searchParams.get("symbol") || "AAPL";
       const range = url.searchParams.get("range") || "1y";
       const interval = url.searchParams.get("interval") || "1d";
       const target = "https://query1.finance.yahoo.com/v8/finance/chart/" + encodeURIComponent(symbol) + "?range=" + encodeURIComponent(range) + "&interval=" + encodeURIComponent(interval) + "&events=div%7Csplit%7Cearn";
       const up = await fetch(target, { headers: { "user-agent": "Mozilla/5.0" } });
-      return new Response(await up.text(), { status: up.status, headers: { ...cors, "content-type": "application/json", "cache-control": "no-store" } });
+      const body = await up.text();
+      const res = new Response(body, { status: up.status, headers: { ...cors, "content-type": "application/json", "cache-control": "public, max-age=90" } });
+      if (up.ok && ctx) ctx.waitUntil(caches.default.put(new Request(url.toString(), { method: "GET" }), res.clone()));
+      if (req._releaseIp) release(req._releaseIp);
+      return res;
     }
     if (url.pathname.startsWith("/yahoo/quote")) {
       const symbol = url.searchParams.get("symbol") || url.searchParams.get("symbols") || "AAPL";
       const up = await yahooQuote(symbol);
-      return new Response(await up.text(), { status: up.status, headers: { ...cors, "content-type": "application/json", "cache-control": "no-store" } });
+      const body = await up.text();
+      const res = new Response(body, { status: up.status, headers: { ...cors, "content-type": "application/json", "cache-control": "public, max-age=90" } });
+      if (up.ok && ctx) ctx.waitUntil(caches.default.put(new Request(url.toString(), { method: "GET" }), res.clone()));
+      if (req._releaseIp) release(req._releaseIp);
+      return res;
     }
     if (url.pathname.startsWith("/yahoo/news")) {
       const symbol = url.searchParams.get("symbol") || url.searchParams.get("q") || "AAPL";
       const up = await yahooNews(symbol);
-      return new Response(await up.text(), { status: up.status, headers: { ...cors, "content-type": "application/json", "cache-control": "no-store" } });
+      const body = await up.text();
+      const res = new Response(body, { status: up.status, headers: { ...cors, "content-type": "application/json", "cache-control": "public, max-age=90" } });
+      if (up.ok && ctx) ctx.waitUntil(caches.default.put(new Request(url.toString(), { method: "GET" }), res.clone()));
+      if (req._releaseIp) release(req._releaseIp);
+      return res;
     }
     if (url.pathname.startsWith("/source")) {
       const symbol = url.searchParams.get("symbol") || "AAPL";
       const src = url.searchParams.get("src") || "stockanalysis";
       const data = await sourceProxy(src, symbol);
-      return new Response(JSON.stringify(data || {}), { headers: { ...cors, "content-type": "application/json", "cache-control": "no-store" } });
+      const res = new Response(JSON.stringify(data || {}), { headers: { ...cors, "content-type": "application/json", "cache-control": "public, max-age=90" } });
+      if (ctx) ctx.waitUntil(caches.default.put(new Request(url.toString(), { method: "GET" }), res.clone()));
+      if (req._releaseIp) release(req._releaseIp);
+      return res;
     }
     const name = ROUTES[url.pathname] || "index.html";
     const file = FILES[name];
