@@ -395,6 +395,24 @@ function buildHead(list) {
 
 async function runScan(ui) {
   if (state.running) return;
+  // Gate: 2 scans per IP per 4 hours
+  try {
+    const base = apiBase();
+    const r = await fetch(base + "/scan/begin", { cache: "no-store" });
+    if (r.status === 429) {
+      const j = await r.json().catch(() => ({}));
+      const mins = Math.ceil((j.retryAfter || 14400) / 60);
+      ui.eta.textContent = "Scan limit reached (2 per 4 hours for this connection). Try again in about " + mins + " min.";
+      return;
+    }
+    if (!r.ok) {
+      ui.eta.textContent = "Could not start scan. Try again.";
+      return;
+    }
+  } catch (e) {
+    ui.eta.textContent = "Could not reach scan gate. Try again.";
+    return;
+  }
   state.running = true;
   state.abort = false;
   state.passes = [];

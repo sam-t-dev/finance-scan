@@ -175,6 +175,33 @@ const app = {
         req._releaseIp = ip;
       } catch (e) { release(ip); throw e; }
     }
+
+    if (url.pathname === "/scan/begin") {
+      const ip = ipOf(req);
+      const key = "scan:" + ip;
+      const now = Date.now();
+      const WINDOW = 4 * 60 * 60 * 1000;
+      const MAX = 2;
+      let raw = await env.SCAN_LIMITS.get(key);
+      let stamps = [];
+      if (raw) {
+        try { stamps = JSON.parse(raw).filter(t => now - t < WINDOW); } catch (e) {}
+      }
+      if (stamps.length >= MAX) {
+        const oldest = Math.min(...stamps);
+        const retry = Math.ceil((oldest + WINDOW - now) / 1000);
+        return new Response(JSON.stringify({ error: "Scan limit reached", limit: MAX, windowHours: 4, retryAfter: retry }), {
+          status: 429,
+          headers: { ...cors, "content-type": "application/json", "retry-after": String(retry), "cache-control": "no-store" }
+        });
+      }
+      stamps.push(now);
+      await env.SCAN_LIMITS.put(key, JSON.stringify(stamps), { expirationTtl: Math.ceil(WINDOW / 1000) });
+      return new Response(JSON.stringify({ ok: true, remaining: MAX - stamps.length, windowHours: 4 }), {
+        headers: { ...cors, "content-type": "application/json", "cache-control": "no-store" }
+      });
+    }
+
     if (url.pathname.startsWith("/yahoo/chart")) {
       const symbol = url.searchParams.get("symbol") || "AAPL";
       const range = url.searchParams.get("range") || "1y";
