@@ -13,7 +13,7 @@ from typing import Any, Dict, Optional, Tuple
 
 USER_AGENT = "finance-scan-runner/1.0 (+sam-t-dev)"
 DEFAULT_TOKEN_PATH = "/home/box/.secrets/finance_scan_api_token"
-DEFAULT_BASE_URL = "https://finance-scan-proxy.fr-labs.workers.dev"
+DEFAULT_BASE_URL = "https://scan.frlabs.app"
 
 
 def load_token() -> str:

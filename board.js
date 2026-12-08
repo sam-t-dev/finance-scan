@@ -1,6 +1,7 @@
 function apiBase() {
-  if (location.hostname.endsWith("workers.dev")) return "";
-  return "https://finance-scan-proxy.fr-labs.workers.dev";
+  const host = location.hostname;
+  if (host.endsWith("workers.dev") || host === "scan.frlabs.app") return "";
+  return "https://scan.frlabs.app";
 }
 
 async function getJson(url) {

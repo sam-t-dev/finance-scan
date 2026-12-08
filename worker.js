@@ -10,6 +10,7 @@ import {
 } from "./scan-api.mjs";
 import { handleJournalRequest } from "./journal-api.mjs";
 import { enforceSiteAccess } from "./site-access.mjs";
+import { handleScanBegin } from "./scan-begin.mjs";
 import universeData from "./universe.json";
 
 const SCAN_ALLOWED_SYMBOLS = new Set(universeData.map((row) => row.symbol));
@@ -296,29 +297,10 @@ const app = {
     }
 
     if (url.pathname === "/scan/begin") {
-      const ip = ipOf(req);
-      const key = "scan:" + ip;
-      const now = Date.now();
-      const WINDOW = 4 * 60 * 60 * 1000;
-      const MAX = 2;
-      let raw = await env.SCAN_LIMITS.get(key);
-      let stamps = [];
-      if (raw) {
-        try { stamps = JSON.parse(raw).filter(t => now - t < WINDOW); } catch (e) {}
-      }
-      if (stamps.length >= MAX) {
-        const oldest = Math.min(...stamps);
-        const retry = Math.ceil((oldest + WINDOW - now) / 1000);
-        return new Response(JSON.stringify({ error: "Scan limit reached", limit: MAX, windowHours: 4, retryAfter: retry }), {
-          status: 429,
-          headers: { ...cors, "content-type": "application/json", "retry-after": String(retry), "cache-control": "no-store" }
-        });
-      }
-      stamps.push(now);
-      await env.SCAN_LIMITS.put(key, JSON.stringify(stamps), { expirationTtl: Math.ceil(WINDOW / 1000) });
-      return new Response(JSON.stringify({ ok: true, remaining: MAX - stamps.length, windowHours: 4 }), {
-        headers: { ...cors, "content-type": "application/json", "cache-control": "no-store" }
-      });
+      const begin = await handleScanBegin(req, env, { authorizeBearer: authorizeScanRequest, ipOf });
+      const headers = { ...cors, "content-type": "application/json", "cache-control": "no-store" };
+      if (begin.retryAfter != null) headers["retry-after"] = String(begin.retryAfter);
+      return new Response(JSON.stringify(begin.body), { status: begin.status, headers });
     }
 
     if (url.pathname.startsWith("/yahoo/chart")) {

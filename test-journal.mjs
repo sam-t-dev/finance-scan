@@ -1,6 +1,7 @@
 import assert from "assert";
 import { validateAccessClaims, parseJwt, verifyAccessJwt, resolveJwkByKid, _resetJwksCacheForTests } from "./access-jwt.mjs";
-import { enforceSiteAccess, isWorkersDevHost } from "./site-access.mjs";
+import { enforceSiteAccess, isWorkersDevHost, CUSTOM_DOMAIN, isCustomSiteHost } from "./site-access.mjs";
+import { handleScanBegin, SCAN_BEGIN_MAX, scanBeginWindowHours } from "./scan-begin.mjs";
 import {
   computeCloseMetrics,
   journalCoin,
@@ -85,7 +86,46 @@ req = new Request("https://evil.example/index.html", { method: "GET" });
 gate = await enforceSiteAccess(req, new URL(req.url), envAccess, authOk);
 assert.equal(gate.status, 403);
 
+req = new Request(`https://${CUSTOM_DOMAIN}/api/journal`, { method: "POST", headers: { authorization: "Bearer tok" } });
+gate = await enforceSiteAccess(req, new URL(req.url), envAccess, authOk);
+assert.equal(gate, null);
+
+req = new Request(`https://${CUSTOM_DOMAIN}/index.html`, { method: "GET" });
+gate = await enforceSiteAccess(req, new URL(req.url), envAccess, authOk);
+assert.equal(gate.status, 403);
+
 assert.ok(isWorkersDevHost(WORKER_HOST));
+assert.ok(isCustomSiteHost(CUSTOM_DOMAIN));
+
+assert.equal(SCAN_BEGIN_MAX, 8);
+assert.equal(scanBeginWindowHours(), 3);
+const store = new Map();
+const kv = {
+  async kvGet(k) {
+    return store.get(k) || null;
+  },
+  async kvPut(k, v) {
+    store.set(k, v);
+  },
+};
+const now = Date.UTC(2026, 5, 1, 12, 0, 0);
+const envKv = { SCAN_LIMITS: {} };
+const reqBegin = new Request(`https://${CUSTOM_DOMAIN}/scan/begin`, { method: "GET" });
+for (let i = 0; i < SCAN_BEGIN_MAX; i++) {
+  const r = await handleScanBegin(reqBegin, envKv, { authorizeBearer: () => false, ipOf: () => "1.2.3.4", now: now + i, ...kv });
+  assert.equal(r.status, 200);
+}
+const limited = await handleScanBegin(reqBegin, envKv, { authorizeBearer: () => false, ipOf: () => "1.2.3.4", now: now + SCAN_BEGIN_MAX, ...kv });
+assert.equal(limited.status, 429);
+assert.equal(limited.body.windowHours, 3);
+
+const bypass = await handleScanBegin(
+  new Request(`https://${CUSTOM_DOMAIN}/scan/begin`, { headers: { authorization: "Bearer tok" } }),
+  { SCAN_API_TOKEN: "tok" },
+  { authorizeBearer: authOk, ipOf: () => "1.2.3.4", now, ...kv },
+);
+assert.equal(bypass.status, 200);
+assert.equal(bypass.body.capped, false);
 
 _resetJwksCacheForTests();
 let jwksFetches = 0;
