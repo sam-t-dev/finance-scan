@@ -32,6 +32,11 @@ class TestHlTrade(unittest.TestCase):
         sz = hl_trade.position_size_usd(10_000, 100, 95)
         self.assertAlmostEqual(sz, (10_000 * 0.02) / 5)
 
+    def test_wider_stop_smaller_size(self):
+        tight = hl_trade.position_size_usd(10_000, 100, 95)
+        wide = hl_trade.position_size_usd(10_000, 100, 85)
+        self.assertGreater(tight, wide)
+
     def test_refuse_spread(self):
         plan = hl_trade.evaluate_trade(
             coin="xyz:NVDA",

@@ -40,7 +40,7 @@ class TestCryptoScan(unittest.TestCase):
         self.assertTrue(out["rules"]["daily_trend"], out)
         self.assertEqual(out["direction"], "long")
         self.assertTrue(out["rules"]["signal"])
-        self.assertTrue(out["rules"]["atr_stop"])
+        self.assertTrue(out["rules"]["structure_stop"])
         self.assertTrue(out["rules"]["rr"])
         self.assertEqual(out["confidence"], 100)
         self.assertTrue(out["all_pass"])

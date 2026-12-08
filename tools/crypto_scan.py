@@ -7,19 +7,26 @@ import argparse
 import json
 import sys
 import time
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from swing_levels import (
+    ATR_PERIOD,
+    H4_BARS,
+    H4_INTERVAL,
+    MIN_RR,
+    structure_stop_rule,
+    stops_from_swings,
+    latest_pivot_high,
+    latest_pivot_low,
+    atr_series,
+)
 
 SCAN_COINS = ("BTC", "ETH", "SOL")
-MIN_RR = 2.0
-ATR_MULT = 1.5
 PULLBACK_BAND_PCT = 0.015
 EMA_FAST = 20
 EMA_SLOW = 50
-ATR_PERIOD = 14
 DAILY_INTERVAL = "1d"
-H4_INTERVAL = "4h"
 DAILY_BARS = 120
-H4_BARS = 200
 
 
 def ema_series(values: Sequence[float], period: int) -> List[Optional[float]]:
@@ -32,25 +39,6 @@ def ema_series(values: Sequence[float], period: int) -> List[Optional[float]]:
     for i in range(period, len(values)):
         val = values[i] * k + val * (1 - k)
         out.append(val)
-    return out
-
-
-def atr_series(highs: Sequence[float], lows: Sequence[float], closes: Sequence[float], period: int = ATR_PERIOD) -> List[Optional[float]]:
-    trs: List[float] = []
-    for i in range(len(closes)):
-        if i == 0:
-            trs.append(highs[i] - lows[i])
-        else:
-            tr = max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
-            trs.append(tr)
-    out: List[Optional[float]] = [None] * len(trs)
-    if len(trs) < period:
-        return out
-    avg = sum(trs[:period]) / period
-    out[period - 1] = avg
-    for i in range(period, len(trs)):
-        avg = (avg * (period - 1) + trs[i]) / period
-        out[i] = avg
     return out
 
 
@@ -102,29 +90,35 @@ def score_coin(candles_daily: List[Dict[str, Any]], candles_h4: List[Dict[str, A
     atrs = atr_series(h4, l4, c4, ATR_PERIOD)
     atr_val = atrs[-1]
     entry = c4[-1]
+    swing_low = latest_pivot_low(l4)
+    swing_high = latest_pivot_high(h4)
+    support, resistance = swing_low, swing_high
+
     suggested_stop: Optional[float] = None
     suggested_target: Optional[float] = None
-    atr_stop_ok = False
+    stop_basis: Optional[str] = None
+    structure_ok = False
     rr_ok = False
 
     if atr_val is not None and direction in ("long", "short"):
-        if direction == "long":
-            suggested_stop = entry - ATR_MULT * atr_val
-            risk = entry - suggested_stop
-            suggested_target = entry + MIN_RR * risk
-        else:
-            suggested_stop = entry + ATR_MULT * atr_val
-            risk = suggested_stop - entry
-            suggested_target = entry - MIN_RR * risk
-        if risk > 0:
-            atr_stop_ok = True
+        suggested_stop, suggested_target, stop_basis, support, resistance = stops_from_swings(
+            side=direction,
+            entry=entry,
+            atr=atr_val,
+            swing_low=swing_low,
+            swing_high=swing_high,
+        )
+        if suggested_stop is not None:
+            structure_ok = structure_stop_rule(entry, suggested_stop, atr_val)
+        if suggested_stop is not None and suggested_target is not None:
+            risk = abs(entry - suggested_stop)
             reward = abs(suggested_target - entry)
-            rr_ok = reward / risk >= MIN_RR
+            rr_ok = risk > 0 and reward / risk >= MIN_RR
 
     rules = {
         "daily_trend": trend_ok,
         "signal": signal_ok,
-        "atr_stop": atr_stop_ok,
+        "structure_stop": structure_ok,
         "rr": rr_ok,
     }
     passed = sum(1 for v in rules.values() if v)
@@ -137,6 +131,9 @@ def score_coin(candles_daily: List[Dict[str, Any]], candles_h4: List[Dict[str, A
         "confidence": confidence,
         "last_price": entry,
         "atr": atr_val,
+        "support": support,
+        "resistance": resistance,
+        "stop_basis": stop_basis,
         "suggested_stop": suggested_stop,
         "suggested_target": suggested_target,
     }
@@ -179,8 +176,7 @@ def _load_info():
 
 def main(argv: Optional[List[str]] = None) -> int:
     p = argparse.ArgumentParser(description="Hyperliquid crypto BabyPips scan (read-only)")
-    p.add_argument("--json", action="store_true", help="Print JSON array (default)")
-    args = p.parse_args(argv)
+    p.parse_args(argv)
     info = _load_info()
     results = run_scan(info)
     print(json.dumps(results, default=str))
