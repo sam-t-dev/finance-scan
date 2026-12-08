@@ -144,8 +144,9 @@ def compute_account_value(info: Any, address: str) -> Dict[str, Any]:
     unified = is_unified_account(info, address)
 
     if unified is True:
-        account_value = perp_total + spot_usdc
-        method = "unified_spot_plus_perp"
+        # Unified: collateral lives in spot USDC total; perp marginSummary already mirrors reserved equity.
+        account_value = spot_usdc
+        method = "unified_spot"
     elif unified is False and perp_total > 0:
         account_value = perp_total
         method = "perp_only"

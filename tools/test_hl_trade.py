@@ -253,7 +253,7 @@ class TestHlTrade(unittest.TestCase):
             )
         self.assertEqual(rc, 1)
 
-    def test_unified_account_value_spot_plus_perp(self):
+    def test_unified_account_value_spot_only(self):
         info = MagicMock()
         info.user_state.side_effect = [
             {"marginSummary": {"accountValue": "0"}, "assetPositions": []},
@@ -263,7 +263,44 @@ class TestHlTrade(unittest.TestCase):
         info.query_user_abstraction_state.return_value = "unifiedAccount"
         pack = hl_trade.compute_account_value(info, "0xabc")
         self.assertEqual(pack["accountValue"], 25000)
-        self.assertEqual(pack["breakdown"]["method"], "unified_spot_plus_perp")
+        self.assertEqual(pack["breakdown"]["method"], "unified_spot")
+
+    def test_unified_account_value_no_double_count_with_open_perp(self):
+        """Regression: spot USDC total already includes perp margin/upnl; do not add perp accountValue."""
+        info = MagicMock()
+        info.user_state.side_effect = [
+            {
+                "marginSummary": {"accountValue": "110.20"},
+                "assetPositions": [
+                    {"position": {"coin": "ETH", "szi": "0.1", "unrealizedPnl": "1.5"}},
+                    {"position": {"coin": "BTC", "szi": "-0.01", "unrealizedPnl": "-0.2"}},
+                ],
+            },
+            {"marginSummary": {"accountValue": "0"}, "assetPositions": []},
+        ]
+        info.spot_user_state.return_value = {
+            "balances": [{"coin": "USDC", "total": "283.13", "hold": "110.18"}]
+        }
+        info.query_user_abstraction_state.return_value = "unifiedAccount"
+        pack = hl_trade.compute_account_value(info, "0xabc")
+        self.assertAlmostEqual(pack["accountValue"], 283.13, places=2)
+        self.assertEqual(pack["breakdown"]["method"], "unified_spot")
+        self.assertAlmostEqual(pack["breakdown"]["perpTotal"], 110.20, places=2)
+        self.assertAlmostEqual(pack["breakdown"]["spotUsdcTotal"], 283.13, places=2)
+        wrong = pack["breakdown"]["perpTotal"] + pack["breakdown"]["spotUsdcTotal"]
+        self.assertGreater(wrong, pack["accountValue"] + 50)
+
+    def test_unified_account_value_drives_risk_cap(self):
+        account_value = 283.13
+        entry, stop, size = 100.0, 95.0, 1.0
+        risk = hl_trade.risk_usd_at_fill(account_value, entry, stop, size)
+        risk_cap = account_value * hl_trade.RISK_PCT * hl_trade.RISK_OVERSHOOT_MULT
+        inflated_cap = (account_value + 110.20) * hl_trade.RISK_PCT * hl_trade.RISK_OVERSHOOT_MULT
+        self.assertLess(risk_cap, inflated_cap)
+        self.assertLess(risk, risk_cap + 1)
+        sz_unified = hl_trade.position_size_usd(account_value, entry, stop)
+        sz_inflated = hl_trade.position_size_usd(account_value + 110.20, entry, stop)
+        self.assertLess(sz_unified, sz_inflated)
 
     def test_perp_only_when_not_unified(self):
         info = MagicMock()
