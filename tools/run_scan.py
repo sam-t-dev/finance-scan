@@ -11,6 +11,7 @@ import urllib.error
 import urllib.request
 from typing import Any, Dict, List, Optional, Tuple
 
+USER_AGENT = "finance-scan-runner/1.0 (+sam-t-dev)"
 DEFAULT_TOKEN_PATH = "/home/box/.secrets/finance_scan_api_token"
 DEFAULT_BASE_URL = "https://finance-scan-proxy.fr-labs.workers.dev"
 BATCH_SIZE = 15
@@ -29,7 +30,11 @@ def load_token() -> str:
 
 
 def auth_headers(token: str) -> Dict[str, str]:
-    return {"Authorization": "Bearer " + token, "Accept": "application/json"}
+    return {
+        "Authorization": "Bearer " + token,
+        "Accept": "application/json",
+        "User-Agent": USER_AGENT,
+    }
 
 
 def http_json(
