@@ -29,8 +29,10 @@ class MockOpener:
     def __init__(self, routes):
         self.routes = routes
         self.calls = []
+        self.requests = []
 
     def open(self, req, timeout=None):
+        self.requests.append(req)
         self.calls.append((req.method, req.full_url, req.data))
         key = (req.method, req.full_url)
         if key not in self.routes:
@@ -65,6 +67,15 @@ class RunScanTests(unittest.TestCase):
                 self.assertNotIn(b"secret-token", data)
         for _method, url, _data in opener.calls:
             self.assertNotIn("secret-token", url)
+
+    def test_user_agent_header(self):
+        base = "https://example.test"
+        url = base + "/api/scan/universe"
+        routes = {( "GET", url): (200, {"tickers": ["AAPL"]})}
+        opener = MockOpener(routes)
+        rs.fetch_universe(base, "tok", opener=opener)
+        self.assertEqual(len(opener.requests), 1)
+        self.assertEqual(opener.requests[0].get_header("User-agent"), rs.USER_AGENT)
 
     def test_token_not_in_stdout(self):
         base = "https://example.test"
