@@ -3,31 +3,12 @@ import { verifyAccessJwt } from "./access-jwt.mjs";
 export const CUSTOM_DOMAIN = "scan.frlabs.app";
 export const SITE_ORIGIN = `https://${CUSTOM_DOMAIN}`;
 
-const HTML_PATHS = new Set([
-  "/",
-  "/index.html",
-  "/rules.html",
-  "/rules",
-  "/about.html",
-  "/about",
-  "/journal.html",
-  "/journal",
-]);
-
 export function isWorkersDevHost(hostname) {
   return typeof hostname === "string" && hostname.endsWith(".workers.dev");
 }
 
 export function isCustomSiteHost(hostname) {
   return hostname === CUSTOM_DOMAIN;
-}
-
-export function isHtmlPagePath(pathname) {
-  return HTML_PATHS.has(pathname);
-}
-
-export function isStaticSiteAsset(pathname) {
-  return /\.(js|css|json)$/i.test(pathname) && !pathname.startsWith("/api/");
 }
 
 export function isScanApiPath(pathname) {
@@ -40,6 +21,12 @@ export function isJournalApiPath(pathname) {
 
 export function journalWriteMethod(method) {
   return method === "POST" || method === "PATCH";
+}
+
+export function isBearerExemptPath(pathname, method) {
+  if (isScanApiPath(pathname)) return true;
+  if (isJournalApiPath(pathname) && journalWriteMethod(method)) return true;
+  return false;
 }
 
 export function scanOrJournalApi(pathname) {
@@ -68,31 +55,19 @@ export async function enforceSiteAccess(req, url, env, authorizeBearer) {
       if (!authorizeBearer(req, env)) return jsonErr(401, { error: "Unauthorized" });
       return null;
     }
-    if (method === "GET" && (isHtmlPagePath(path) || isStaticSiteAsset(path) || path.startsWith("/yahoo/") || path.startsWith("/source") || path === "/scan/begin")) {
-      return redirectToSite(url);
-    }
-    if (!scanOrJournalApi(path)) return redirectToSite(url);
-    return null;
+    return redirectToSite(url);
   }
 
   if (isCustomSiteHost(host)) {
-    if (path.startsWith("/api/scan") || (isJournalApiPath(path) && journalWriteMethod(method))) {
+    if (isBearerExemptPath(path, method)) {
       if (!authorizeBearer(req, env)) return jsonErr(401, { error: "Unauthorized" });
       return null;
     }
-    if (
-      isHtmlPagePath(path) ||
-      isStaticSiteAsset(path) ||
-      path.startsWith("/yahoo/") ||
-      path.startsWith("/source") ||
-      path === "/scan/begin" ||
-      (isJournalApiPath(path) && method === "GET")
-    ) {
-      const jwt = req.headers.get("Cf-Access-Jwt-Assertion");
-      const verdict = await verifyAccessJwt(jwt, env);
-      if (!verdict.ok) return jsonErr(403, { error: "Access required", reason: verdict.reason });
-    }
+    const jwt = req.headers.get("Cf-Access-Jwt-Assertion");
+    const verdict = await verifyAccessJwt(jwt, env);
+    if (!verdict.ok) return jsonErr(403, { error: "Access required", reason: verdict.reason });
+    return null;
   }
 
-  return null;
+  return jsonErr(403, { error: "Forbidden" });
 }

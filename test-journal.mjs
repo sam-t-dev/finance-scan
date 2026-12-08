@@ -1,5 +1,5 @@
 import assert from "assert";
-import { validateAccessClaims, parseJwt } from "./access-jwt.mjs";
+import { validateAccessClaims, parseJwt, verifyAccessJwt, resolveJwkByKid, _resetJwksCacheForTests } from "./access-jwt.mjs";
 import {
   enforceSiteAccess,
   CUSTOM_DOMAIN,
@@ -82,7 +82,43 @@ req = new Request(`https://${CUSTOM_DOMAIN}/api/journal`, { method: "POST", head
 gate = await enforceSiteAccess(req, new URL(req.url), envAccess, authOk);
 assert.equal(gate, null);
 
+req = new Request(`https://${CUSTOM_DOMAIN}/yahoo/quote?symbol=AAPL`, { method: "GET" });
+gate = await enforceSiteAccess(req, new URL(req.url), envAccess, authOk);
+assert.equal(gate.status, 403);
+
+req = new Request("https://evil.example/index.html", { method: "GET" });
+gate = await enforceSiteAccess(req, new URL(req.url), envAccess, authOk);
+assert.equal(gate.status, 403);
+
+req = new Request(`https://${CUSTOM_DOMAIN}/secret-path`, { method: "GET" });
+gate = await enforceSiteAccess(req, new URL(req.url), envAccess, authOk);
+assert.equal(gate.status, 403);
+
 assert.ok(isWorkersDevHost("finance-scan-proxy.workers.dev"));
+
+_resetJwksCacheForTests();
+let jwksFetches = 0;
+const jwksFetch = async () => {
+  jwksFetches += 1;
+  return {
+    ok: true,
+    async json() {
+      return { keys: [{ kid: "only-key", n: "x", e: "AQAB" }] };
+    },
+  };
+};
+const hdr = Buffer.from(JSON.stringify({ alg: "RS256", kid: "missing-kid" })).toString("base64url");
+const body = Buffer.from(
+  JSON.stringify({ iss: "https://frlabs.cloudflareaccess.com", aud: "aud-test-123", exp: 9999999999 }),
+).toString("base64url");
+const fakeJwt = `${hdr}.${body}.c2ln`;
+const kidVerdict = await verifyAccessJwt(fakeJwt, envAccess, { fetch: jwksFetch, nowSec: 50 });
+assert.equal(kidVerdict.reason, "unknown_kid");
+assert.equal(jwksFetches, 2, "should refetch JWKS once on unknown kid");
+
+const jwk = await resolveJwkByKid("frlabs", "only-key", jwksFetch);
+assert.equal(jwk.kid, "only-key");
+_resetJwksCacheForTests();
 
 const cors = {};
 const noDbReq = new Request("https://x/api/journal", { method: "POST", headers: { authorization: "Bearer tok" }, body: "{}" });

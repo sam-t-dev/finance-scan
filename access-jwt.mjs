@@ -39,9 +39,9 @@ export function validateAccessClaims(payload, env, nowSec = Math.floor(Date.now(
   return { ok: true };
 }
 
-async function fetchJwks(team, fetchFn) {
+async function fetchJwks(team, fetchFn, forceRefresh = false) {
   const now = Date.now();
-  if (jwksCache.team === team && now - jwksCache.at < JWKS_CACHE_MS && jwksCache.keys.length) {
+  if (!forceRefresh && jwksCache.team === team && now - jwksCache.at < JWKS_CACHE_MS && jwksCache.keys.length) {
     return jwksCache.keys;
   }
   const url = `https://${team}.cloudflareaccess.com/cdn-cgi/access/certs`;
@@ -51,6 +51,14 @@ async function fetchJwks(team, fetchFn) {
   const keys = (data && data.keys) || [];
   jwksCache = { at: now, team, keys };
   return keys;
+}
+
+export async function resolveJwkByKid(team, kid, fetchFn) {
+  let keys = await fetchJwks(team, fetchFn, false);
+  let jwk = keys.find((k) => k.kid === kid);
+  if (jwk) return jwk;
+  keys = await fetchJwks(team, fetchFn, true);
+  return keys.find((k) => k.kid === kid) || null;
 }
 
 async function importRsaKey(jwk) {
@@ -70,15 +78,14 @@ export async function verifyAccessJwt(token, env, deps = {}) {
   const claims = validateAccessClaims(parsed.payload, env, deps.nowSec);
   if (!claims.ok) return claims;
   const team = env.ACCESS_TEAM;
-  let keys;
+  const kid = parsed.header && parsed.header.kid;
+  let jwk;
   try {
-    keys = await fetchJwks(team, fetchFn);
+    jwk = await resolveJwkByKid(team, kid, fetchFn);
   } catch {
     return { ok: false, reason: "jwks_unavailable" };
   }
-  const kid = parsed.header && parsed.header.kid;
-  const jwk = keys.find((k) => k.kid === kid) || keys[0];
-  if (!jwk) return { ok: false, reason: "no_jwk" };
+  if (!jwk) return { ok: false, reason: "unknown_kid" };
   try {
     const key = await importRsaKey(jwk);
     const sig = b64UrlDecode(parsed.signature);

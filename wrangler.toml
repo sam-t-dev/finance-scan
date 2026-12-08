@@ -13,7 +13,7 @@ GEO_BLOCK = ""
 HL_ACCOUNT_ADDRESS = "0x8202539f467CecD0b9afC5ae4Bb5eA2B46035Ed1"
 
 [[routes]]
-pattern = "scan.frlabs.app/*"
+pattern = "scan.frlabs.app"
 custom_domain = true
 
 [[d1_databases]]
