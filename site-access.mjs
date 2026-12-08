@@ -1,7 +1,17 @@
 import { verifyAccessJwt } from "./access-jwt.mjs";
 
+export const CUSTOM_DOMAIN = "scan.frlabs.app";
+
 export function isWorkersDevHost(hostname) {
   return typeof hostname === "string" && hostname.endsWith(".workers.dev");
+}
+
+export function isCustomSiteHost(hostname) {
+  return hostname === CUSTOM_DOMAIN;
+}
+
+export function isAllowedAppHost(hostname) {
+  return isWorkersDevHost(hostname) || isCustomSiteHost(hostname);
 }
 
 export function isScanApiPath(pathname) {
@@ -35,7 +45,7 @@ export async function enforceSiteAccess(req, url, env, authorizeBearer) {
   const path = url.pathname;
   const method = req.method;
 
-  if (!isWorkersDevHost(host)) {
+  if (!isAllowedAppHost(host)) {
     return jsonErr(403, { error: "Forbidden" });
   }
 

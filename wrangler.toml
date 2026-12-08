@@ -4,7 +4,7 @@
 name = "finance-scan-proxy"
 main = "dist-worker.js"
 compatibility_date = "2026-01-01"
-account_id = "3abd456608b131abe13a2b9598ab27eb"
+account_id = "419cd69f38428a9b697707ae19e07c9a"
 workers_dev = true
 
 [vars]
@@ -12,10 +12,14 @@ GEO_HOME = "AU"
 GEO_BLOCK = ""
 HL_ACCOUNT_ADDRESS = "0x8202539f467CecD0b9afC5ae4Bb5eA2B46035Ed1"
 
+[[routes]]
+pattern = "scan.frlabs.app"
+custom_domain = true
+
 [[d1_databases]]
 binding = "JOURNAL_DB"
 database_name = "finance-scan-journal"
-database_id = "ea764823-d685-4899-95d7-0ef3bde8fcf5"
+database_id = "c0d0a616-c98c-41a1-b016-d9aab3b3e7df"
 
 # 2026-10-25 security: per-IP rate limits (per Cloudflare location). Upstream proxy routes are "heavy".
 # Raised 2026-10-27 so a full top-1000 scan can finish without rate-limiting the browser fetches.
@@ -43,4 +47,4 @@ invocation_logs = false
 
 [[kv_namespaces]]
 binding = "SCAN_LIMITS"
-id = "0242098b655a4124a27d101fd4ce261b"
+id = "6c105b5d0f9b44dab45deb6396bd66fc"
