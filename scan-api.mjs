@@ -1,9 +1,9 @@
 import { DEFAULT_RULES, fiveChecks, fundamentalCell, scorePassingRow } from "./scan-scoring.mjs";
 
-/** Hard budgets — must stay within Yahoo proxy rate limits and Worker CPU. */
-export const SCAN_MAX_TICKERS = 300;
+/** Hard budgets — Cloudflare Workers free plan caps subrequests at 50 per invocation. */
 export const SCAN_REQUESTS_PER_SYMBOL = 3;
-export const SCAN_MAX_SUBREQUESTS = 1050;
+export const SCAN_MAX_SUBREQUESTS = 45;
+export const SCAN_MAX_TICKERS_PER_CALL = Math.floor(SCAN_MAX_SUBREQUESTS / SCAN_REQUESTS_PER_SYMBOL);
 export const SCAN_MAX_CPU_MS = 25_000;
 export const SCAN_CONCURRENCY = 4;
 export const HIP3_DEX_PREFIX = "xyz:";
@@ -45,6 +45,14 @@ export class ScanBudgetError extends Error {
   }
 }
 
+export class ScanPayloadTooLargeError extends Error {
+  constructor(message, detail) {
+    super(message);
+    this.name = "ScanPayloadTooLargeError";
+    this.detail = detail;
+  }
+}
+
 export function isUpperAlnumTicker(sym) {
   return typeof sym === "string" && sym.length > 0 && UPPER_ALNUM.test(sym);
 }
@@ -53,8 +61,11 @@ export function isUpperAlnumTicker(sym) {
 export function parseScanBodyTickers(raw) {
   if (raw == null) return null;
   if (!Array.isArray(raw)) throw new Error("tickers must be an array");
-  if (raw.length > SCAN_MAX_TICKERS) {
-    throw new ScanBudgetError("Too many tickers in request body", { count: raw.length, limit: SCAN_MAX_TICKERS });
+  if (raw.length > SCAN_MAX_TICKERS_PER_CALL) {
+    throw new ScanPayloadTooLargeError(
+      "Too many tickers for a single scan call; use GET /api/scan/universe and batch with tools/run_scan.py",
+      { count: raw.length, limit: SCAN_MAX_TICKERS_PER_CALL, max_subrequests: SCAN_MAX_SUBREQUESTS },
+    );
   }
   const out = [];
   const seen = new Set();
@@ -70,13 +81,29 @@ export function parseScanBodyTickers(raw) {
   return out;
 }
 
+export function requireScanBodyTickers(tickers) {
+  if (!tickers || !tickers.length) {
+    throw new ScanPayloadTooLargeError(
+      "POST /api/scan requires a JSON body with tickers (max " +
+        SCAN_MAX_TICKERS_PER_CALL +
+        " per call). Use GET /api/scan/universe and tools/run_scan.py for the full list.",
+      {
+        limit: SCAN_MAX_TICKERS_PER_CALL,
+        max_subrequests: SCAN_MAX_SUBREQUESTS,
+        hint: "GET /api/scan/universe",
+      },
+    );
+  }
+}
+
 export function checkSubrequestBudget(tickerCount) {
   const needed = tickerCount * SCAN_REQUESTS_PER_SYMBOL;
   if (needed > SCAN_MAX_SUBREQUESTS) {
-    throw new ScanBudgetError("Scan subrequest budget exceeded", {
+    throw new ScanPayloadTooLargeError("Scan subrequest budget exceeded for this call", {
       symbols: tickerCount,
       needed,
       limit: SCAN_MAX_SUBREQUESTS,
+      per_call_limit: SCAN_MAX_TICKERS_PER_CALL,
     });
   }
 }
@@ -127,17 +154,11 @@ export async function getDefaultXyzScanTickers(opts) {
   return tickers;
 }
 
-function symbolsFromUniverse(universe) {
-  if (!Array.isArray(universe)) return [];
-  return universe.map((row) => (typeof row === "string" ? row : row && row.symbol)).filter(Boolean);
-}
-
 /**
  * @param {object} deps
  * @param {(symbol: string) => Promise<object>} deps.fetchQuote
  * @param {(symbol: string) => Promise<object>} deps.fetchChart
  * @param {(symbol: string) => Promise<object>} deps.fetchNews
- * @param {() => Promise<object[]|string[]>} [deps.loadUniverse]
  */
 export async function runServerScan(deps, options = {}) {
   const rules = options.rules || DEFAULT_RULES;
@@ -154,49 +175,52 @@ export async function runServerScan(deps, options = {}) {
     }
   }
 
-  let symbols;
-  if (options.tickers) {
-    symbols = options.tickers;
-  } else if (deps.loadUniverse) {
-    symbols = symbolsFromUniverse(await deps.loadUniverse());
-  } else {
-    symbols = [];
-  }
-
+  const symbols = options.tickers || [];
   checkSubrequestBudget(symbols.length);
 
   const list = symbols.map((symbol) => ({ symbol }));
+  const skipReasons = new Map();
 
   const passes = [];
   const queue = list.slice();
 
   async function scanOne(item) {
-    checkBudget("before:" + item.symbol);
-    subrequests += 1;
-    const quoteRaw = await deps.fetchQuote(item.symbol);
-    checkBudget("quote:" + item.symbol);
-    subrequests += 1;
-    const chartRaw = await deps.fetchChart(item.symbol);
-    checkBudget("chart:" + item.symbol);
-    subrequests += 1;
-    const newsRaw = await deps.fetchNews(item.symbol);
-    checkBudget("news:" + item.symbol);
+    try {
+      checkBudget("before:" + item.symbol);
+      subrequests += 1;
+      const quoteRaw = await deps.fetchQuote(item.symbol);
+      checkBudget("quote:" + item.symbol);
+      subrequests += 1;
+      const chartRaw = await deps.fetchChart(item.symbol);
+      checkBudget("chart:" + item.symbol);
+      subrequests += 1;
+      const newsRaw = await deps.fetchNews(item.symbol);
+      checkBudget("news:" + item.symbol);
 
-    const quote = quoteBody(quoteRaw);
-    const series = parseChartSeries(chartRaw);
-    if (!series) return;
-    const loose = fiveChecks(quote, series.closes, rules);
-    const passed = loose.filter(Boolean).length;
-    if (passed < 4) return;
+      const quote = quoteBody(quoteRaw);
+      const series = parseChartSeries(chartRaw);
+      if (!series) {
+        skipReasons.set(item.symbol, "insufficient_chart_data");
+        return;
+      }
+      const loose = fiveChecks(quote, series.closes, rules);
+      const passed = loose.filter(Boolean).length;
+      if (passed < 4) {
+        skipReasons.set(item.symbol, "filters_not_met");
+        return;
+      }
 
-    passes.push({
-      symbol: item.symbol,
-      quote,
-      series,
-      newsRaw,
-      loosePass: passed === 5,
-      tightPass: fundamentalCell("tight", quote, series.closes, rules) === "pass",
-    });
+      passes.push({
+        symbol: item.symbol,
+        quote,
+        series,
+        newsRaw,
+        loosePass: passed === 5,
+        tightPass: fundamentalCell("tight", quote, series.closes, rules) === "pass",
+      });
+    } catch (err) {
+      skipReasons.set(item.symbol, "fetch_error");
+    }
   }
 
   async function pump() {
@@ -229,6 +253,7 @@ export async function runServerScan(deps, options = {}) {
       checks: scored.checks,
       last_price: scored.last_price,
       atr: scored.atr,
+      side: scored.side,
       suggested_stop: scored.suggested_stop,
       suggested_target: scored.suggested_target,
       notes: scored.notes,
@@ -236,10 +261,19 @@ export async function runServerScan(deps, options = {}) {
   }
 
   results.sort((a, b) => b.confidence - a.confidence);
+
+  const resultTickers = new Set(results.map((r) => r.ticker));
+  const skipped = [];
+  for (const sym of symbols) {
+    if (resultTickers.has(sym)) continue;
+    skipped.push({ ticker: sym, reason: skipReasons.get(sym) || "no_result" });
+  }
+
   return {
     scan_time: new Date(nowMs).toISOString(),
     ticker_count: symbols.length,
     results,
+    skipped,
   };
 }
 

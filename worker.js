@@ -3,8 +3,10 @@ import {
   authorizeScanRequest,
   runServerScan,
   ScanBudgetError,
+  ScanPayloadTooLargeError,
   getDefaultXyzScanTickers,
   parseScanBodyTickers,
+  requireScanBodyTickers,
 } from "./scan-api.mjs";
 import universeData from "./universe.json";
 
@@ -186,6 +188,30 @@ const app = {
       } catch (e) { release(ip); throw e; }
     }
 
+    if (url.pathname === "/api/scan/universe") {
+      if (req.method !== "GET") {
+        return new Response(JSON.stringify({ error: "GET required" }), { status: 405, headers: { ...cors, "content-type": "application/json" } });
+      }
+      if (!authorizeScanRequest(req, env)) {
+        return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: { ...cors, "content-type": "application/json", "cache-control": "no-store" } });
+      }
+      try {
+        const tickers = await getDefaultXyzScanTickers({
+          fetch,
+          cache: caches.default,
+          allowedSymbols: SCAN_ALLOWED_SYMBOLS,
+        });
+        return new Response(JSON.stringify({ tickers, count: tickers.length }), {
+          headers: { ...cors, "content-type": "application/json", "cache-control": "no-store" },
+        });
+      } catch (e) {
+        return new Response(JSON.stringify({ error: "Universe failed", message: String(e && e.message ? e.message : e) }), {
+          status: 500,
+          headers: { ...cors, "content-type": "application/json", "cache-control": "no-store" },
+        });
+      }
+    }
+
     if (url.pathname === "/api/scan") {
       if (req.method !== "POST") {
         return new Response(JSON.stringify({ error: "POST required" }), { status: 405, headers: { ...cors, "content-type": "application/json" } });
@@ -202,19 +228,9 @@ const app = {
             bodyTickers = parseScanBodyTickers(parsed.tickers);
           }
         }
+        requireScanBodyTickers(bodyTickers);
         const payload = await runServerScan(
           {
-            loadUniverse:
-              bodyTickers == null
-                ? async () => {
-                    const tickers = await getDefaultXyzScanTickers({
-                      fetch,
-                      cache: caches.default,
-                      allowedSymbols: SCAN_ALLOWED_SYMBOLS,
-                    });
-                    return tickers.map((symbol) => ({ symbol }));
-                  }
-                : undefined,
             fetchQuote: async (symbol) => {
             const up = await yahooQuote(symbol);
             if (!up.ok) throw new Error("quote " + symbol + " " + up.status);
@@ -235,7 +251,7 @@ const app = {
             return up.json();
           },
           },
-          { tickers: bodyTickers || undefined },
+          { tickers: bodyTickers },
         );
         return new Response(JSON.stringify(payload), {
           headers: { ...cors, "content-type": "application/json", "cache-control": "no-store" },
@@ -244,6 +260,12 @@ const app = {
         if (e instanceof SyntaxError || (e && e.message && /invalid ticker|tickers must/.test(String(e.message)))) {
           return new Response(JSON.stringify({ error: "Bad request", message: String(e.message) }), {
             status: 400,
+            headers: { ...cors, "content-type": "application/json", "cache-control": "no-store" },
+          });
+        }
+        if (e instanceof ScanPayloadTooLargeError) {
+          return new Response(JSON.stringify({ error: e.message, detail: e.detail }), {
+            status: 413,
             headers: { ...cors, "content-type": "application/json", "cache-control": "no-store" },
           });
         }
