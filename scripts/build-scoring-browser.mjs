@@ -2,13 +2,20 @@ import fs from "fs";
 import path from "path";
 
 const root = path.dirname(new URL(import.meta.url).pathname);
-const srcPath = path.join(root, "..", "scan-scoring.mjs");
-let src = fs.readFileSync(srcPath, "utf8");
-src = src.replace(/^export \{[\s\S]*\};?\s*$/m, "");
-src = src.replace(/^export (function|const|async function) /gm, "$1 ");
-const out = `/* Generated from scan-scoring.mjs — run: node scripts/build-scoring-browser.mjs */
+
+function stripExports(src) {
+  let s = src.replace(/^export \{[\s\S]*\};?\s*$/m, "");
+  s = s.replace(/^export (function|const|async function) /gm, "$1 ");
+  s = s.replace(/^import .+ from .+;\s*$/gm, "");
+  return s;
+}
+
+const swingSrc = stripExports(fs.readFileSync(path.join(root, "..", "scan-swing-levels.mjs"), "utf8"));
+const scoringSrc = stripExports(fs.readFileSync(path.join(root, "..", "scan-scoring.mjs"), "utf8"));
+const body = swingSrc.trim() + "\n\n" + scoringSrc.trim();
+const out = `/* Generated from scan-scoring.mjs + scan-swing-levels.mjs — run: node scripts/build-scoring-browser.mjs */
 (function (root) {
-${src
+${body
   .split("\n")
   .map((line) => "  " + line)
   .join("\n")}
@@ -48,6 +55,8 @@ ${src
     tightInputsMissing,
     fundamentalCell,
     qoqRevenue,
+    scanTradeLevels,
+    signalToSide,
   };
   if (typeof globalThis !== "undefined") Object.assign(globalThis, api);
   else if (typeof root !== "undefined") Object.assign(root, api);

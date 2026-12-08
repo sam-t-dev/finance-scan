@@ -1,5 +1,7 @@
 /** Shared scan scoring (browser via scan-scoring.browser.js, worker via import). */
 
+import { scanTradeLevels, signalToSide } from "./scan-swing-levels.mjs";
+
 export const DEFAULT_RULES = {
   name: "default",
   loose: { pe: 35, peg: 1.5, epsBeat: 0.05, de: 1.5, yoy: 0.08 },
@@ -412,16 +414,27 @@ export function scorePassingRow({ quote, closes, highs, lows, chartEvents, newsP
   const allThree = looseOk && tightOk && pack.signal === "buy";
   const confidence = confidenceFromChecks(tight, pack.checks, event, news, allThree);
   const atrVal = atr(highs, lows, closes, 14);
-  const suggested_stop = pack.trend != null ? pack.trend : null;
-  const suggested_target = pack.swingHigh != null ? pack.swingHigh : null;
-  const notes = buildScanNotes({ pack, event, news });
+  const side = signalToSide(pack.signal);
+  const levels = scanTradeLevels({
+    side,
+    price: pack.last,
+    atr: atrVal,
+    highs: highs || closes,
+    lows: lows || closes,
+  });
+  let notes = buildScanNotes({ pack, event, news });
+  if (levels.stop_note) notes = (notes ? notes + " · " : "") + levels.stop_note;
   return {
     confidence,
     checks: checksRecord(tight, pack.checks),
     last_price: pack.last,
     atr: atrVal,
-    suggested_stop,
-    suggested_target,
+    side: levels.side,
+    support: levels.support,
+    resistance: levels.resistance,
+    stop_basis: levels.stop_basis,
+    suggested_stop: levels.suggested_stop,
+    suggested_target: levels.suggested_target,
     notes,
     baby: pack.signal,
     size: sizeFromScore(confidence, event, news),
