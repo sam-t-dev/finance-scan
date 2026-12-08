@@ -11,6 +11,7 @@ import {
 import { handleJournalRequest } from "./journal-api.mjs";
 import { enforceSiteAccess } from "./site-access.mjs";
 import { handleScanBegin } from "./scan-begin.mjs";
+import { handleCryptoRequest } from "./crypto-scan-api.mjs";
 import universeData from "./universe.json";
 
 const SCAN_ALLOWED_SYMBOLS = new Set(universeData.map((row) => row.symbol));
@@ -181,6 +182,13 @@ const app = {
 
     if (url.pathname.startsWith("/api/journal")) {
       return handleJournalRequest(req, url, env, cors);
+    }
+
+    if (url.pathname === "/api/crypto") {
+      if (req.method !== "GET") {
+        return new Response(JSON.stringify({ error: "GET required" }), { status: 405, headers: { ...cors, "content-type": "application/json" } });
+      }
+      return handleCryptoRequest(req, env, cors);
     }
 
     // Cache layer for expensive upstream proxy routes
