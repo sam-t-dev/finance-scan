@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Trade journal</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="journal-body">
+  <header class="top">
+    <button type="button" id="menuBtn" class="burger" aria-label="Menu"><span></span><span></span><span></span></button>
+    <a class="brand" href="index.html">SCAN</a>
+    <span class="journal-title">📓 Journal</span>
+  </header>
+  <div id="nav" class="nav">
+    <a href="index.html">Scan</a>
+    <a href="index.html?cat=Stocks">Stocks</a>
+    <a href="journal.html">📓 Journal</a>
+    <button type="button" id="themeBtn">Light</button>
+    <a href="rules.html">Settings</a>
+    <a href="about.html">About</a>
+  </div>
+  <main class="journal-shell">
+    <section class="journal-stats card" id="stats">
+      <div class="stat-grid">
+        <div class="stat"><span class="ico">🎯</span><b id="winRate">—</b><small>Win rate</small></div>
+        <div class="stat"><span class="ico">💰</span><b id="totalPnl">—</b><small>Total PnL</small></div>
+        <div class="stat"><span class="ico">📐</span><b id="avgR">—</b><small>Avg R</small></div>
+        <div class="stat"><span class="ico">📈</span><canvas id="spark" width="120" height="36" aria-label="Equity curve"></canvas><small>Equity</small></div>
+      </div>
+      <button type="button" id="syncBtn" class="ghost">🔄 Sync HL</button>
+    </section>
+    <section class="journal-tabs">
+      <button type="button" class="tab active" data-tab="open">🟢 Open</button>
+      <button type="button" class="tab" data-tab="closed">✅ Closed</button>
+      <button type="button" class="tab" data-tab="passed">⏭ Passes</button>
+    </section>
+    <section id="panel-open" class="journal-panel card"></section>
+    <section id="panel-closed" class="journal-panel card" hidden></section>
+    <section id="panel-passed" class="journal-panel card" hidden></section>
+    <p class="muted journal-foot" id="loadMsg"></p>
+  </main>
+  <script src="journal-page.js"></script>
+</body>
+</html>

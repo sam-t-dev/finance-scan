@@ -10,6 +10,16 @@ workers_dev = true
 [vars]
 GEO_HOME = "AU"
 GEO_BLOCK = ""
+HL_ACCOUNT_ADDRESS = "0x8202539f467CecD0b9afC5ae4Bb5eA2B46035Ed1"
+
+[[routes]]
+pattern = "scan.frlabs.app/*"
+custom_domain = true
+
+[[d1_databases]]
+binding = "JOURNAL_DB"
+database_name = "finance-scan-journal"
+database_id = "REPLACE_ME"
 
 # 2026-10-25 security: per-IP rate limits (per Cloudflare location). Upstream proxy routes are "heavy".
 # Raised 2026-10-27 so a full top-1000 scan can finish without rate-limiting the browser fetches.

@@ -10,6 +10,8 @@ const files = {
   "board.js": "text/javascript; charset=utf-8",
   "scan-logic.js": "text/javascript; charset=utf-8",
   "rules-page.js": "text/javascript; charset=utf-8",
+  "journal.html": "text/html; charset=utf-8",
+  "journal-page.js": "text/javascript; charset=utf-8",
   "universe.json": "application/json; charset=utf-8"
 };
 const entries = Object.entries(files).map(([name, mime]) => {

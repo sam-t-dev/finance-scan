@@ -98,6 +98,25 @@ label span { display:block; color:var(--muted); font-size:12px; margin-bottom:4p
 
 .reload { background:transparent; color:var(--muted); border:1px solid var(--line); border-radius:6px; padding:1px 6px; margin-left:6px; font-size:12px; cursor:pointer; }
 .reload:hover { color:var(--text); }
+
+.journal-body .journal-title { font-size:13px; font-weight:650; margin-left:auto; }
+.journal-shell { padding:12px; max-width:720px; margin:0 auto; display:flex; flex-direction:column; gap:10px; min-height:calc(100vh - 64px); }
+.journal-stats { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; }
+.stat-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; flex:1; }
+.stat { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.stat .ico { font-size:16px; }
+.stat b { font-size:18px; font-variant-numeric:tabular-nums; }
+.stat small { color:var(--muted); font-size:11px; }
+.journal-tabs { display:flex; gap:8px; }
+.journal-tabs .tab { flex:1; background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:10px; padding:10px; }
+.journal-tabs .tab.active { border-color:var(--accent); }
+.journal-panel { flex:1; overflow:auto; max-height:52vh; }
+.jr { padding:10px 0; border-bottom:1px solid var(--line); }
+.jr:last-child { border-bottom:0; }
+.jr-head { font-size:15px; }
+.jr-meta { font-size:12px; color:var(--muted); margin-top:4px; line-height:1.35; }
+.journal-foot { text-align:center; font-size:12px; margin:0; }
+@media (min-width:560px) { .stat-grid { grid-template-columns:repeat(4,1fr); } }
 .src { color:var(--muted); font-weight:400; letter-spacing:0; text-transform:none; margin-left:4px; }
 
 .ruleblock { font-size: 11px; line-height: 1.35; text-align: left; text-transform: none; letter-spacing: 0; font-weight: 400; }

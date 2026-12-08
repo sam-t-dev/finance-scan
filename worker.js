@@ -8,6 +8,8 @@ import {
   parseScanBodyTickers,
   requireScanBodyTickers,
 } from "./scan-api.mjs";
+import { handleJournalRequest } from "./journal-api.mjs";
+import { enforceSiteAccess } from "./site-access.mjs";
 import universeData from "./universe.json";
 
 const SCAN_ALLOWED_SYMBOLS = new Set(universeData.map((row) => row.symbol));
@@ -23,6 +25,9 @@ const ROUTES = {
   "/rules-page.js": "rules-page.js",
   "/about.html": "about.html",
   "/about": "about.html",
+  "/journal.html": "journal.html",
+  "/journal": "journal.html",
+  "/journal-page.js": "journal-page.js",
   "/universe.json": "universe.json"
 };
 
@@ -51,7 +56,7 @@ function release(ip) {
 const cors = {
   "Access-Control-Allow-Origin": ALLOW_ORIGIN,
   "Access-Control-Allow-Headers": "content-type, authorization",
-  "Access-Control-Allow-Methods": "GET,OPTIONS,POST",
+  "Access-Control-Allow-Methods": "GET,OPTIONS,POST,PATCH",
 };
 const QUOTE_MODULES = "price,summaryDetail,defaultKeyStatistics,financialData,earningsHistory,calendarEvents,earnings";
 
@@ -169,6 +174,14 @@ const app = {
   async fetch(req, env, ctx) {
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
     const url = new URL(req.url);
+
+    const accessGate = await enforceSiteAccess(req, url, env, authorizeScanRequest);
+    if (accessGate) return accessGate;
+
+    if (url.pathname.startsWith("/api/journal")) {
+      return handleJournalRequest(req, url, env, cors);
+    }
+
     // Cache layer for expensive upstream proxy routes
     if (url.pathname.startsWith("/yahoo/") || url.pathname.startsWith("/source")) {
       const cache = caches.default;
