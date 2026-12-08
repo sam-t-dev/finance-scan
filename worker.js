@@ -1,4 +1,6 @@
 import { withSecurity } from "./security.js";
+import { authorizeScanRequest, runServerScan, ScanBudgetError } from "./scan-api.mjs";
+import universeData from "./universe.json";
 const FILES = {}; // BUILD_FILES
 const ROUTES = {
   "/index.html": "index.html",
@@ -38,8 +40,8 @@ function release(ip) {
 
 const cors = {
   "Access-Control-Allow-Origin": ALLOW_ORIGIN,
-  "Access-Control-Allow-Headers": "content-type",
-  "Access-Control-Allow-Methods": "GET,OPTIONS",
+  "Access-Control-Allow-Headers": "content-type, authorization",
+  "Access-Control-Allow-Methods": "GET,OPTIONS,POST",
 };
 const QUOTE_MODULES = "price,summaryDetail,defaultKeyStatistics,financialData,earningsHistory,calendarEvents,earnings";
 
@@ -174,6 +176,53 @@ const app = {
         // fall through to normal proxy handling; release in finally after response built
         req._releaseIp = ip;
       } catch (e) { release(ip); throw e; }
+    }
+
+    if (url.pathname === "/api/scan") {
+      if (req.method !== "POST") {
+        return new Response(JSON.stringify({ error: "POST required" }), { status: 405, headers: { ...cors, "content-type": "application/json" } });
+      }
+      if (!authorizeScanRequest(req, env)) {
+        return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: { ...cors, "content-type": "application/json", "cache-control": "no-store" } });
+      }
+      try {
+        const payload = await runServerScan({
+          loadUniverse: async () => universeData,
+          fetchQuote: async (symbol) => {
+            const up = await yahooQuote(symbol);
+            if (!up.ok) throw new Error("quote " + symbol + " " + up.status);
+            return up.json();
+          },
+          fetchChart: async (symbol) => {
+            const target =
+              "https://query1.finance.yahoo.com/v8/finance/chart/" +
+              encodeURIComponent(symbol) +
+              "?range=1y&interval=1d&events=div%7Csplit%7Cearn";
+            const up = await fetch(target, { headers: { "user-agent": "Mozilla/5.0" } });
+            if (!up.ok) throw new Error("chart " + symbol + " " + up.status);
+            return up.json();
+          },
+          fetchNews: async (symbol) => {
+            const up = await yahooNews(symbol);
+            if (!up.ok) return {};
+            return up.json();
+          },
+        });
+        return new Response(JSON.stringify(payload), {
+          headers: { ...cors, "content-type": "application/json", "cache-control": "no-store" },
+        });
+      } catch (e) {
+        if (e instanceof ScanBudgetError) {
+          return new Response(JSON.stringify({ error: e.message, detail: e.detail }), {
+            status: 507,
+            headers: { ...cors, "content-type": "application/json", "cache-control": "no-store" },
+          });
+        }
+        return new Response(JSON.stringify({ error: "Scan failed", message: String(e && e.message ? e.message : e) }), {
+          status: 500,
+          headers: { ...cors, "content-type": "application/json", "cache-control": "no-store" },
+        });
+      }
     }
 
     if (url.pathname === "/scan/begin") {
