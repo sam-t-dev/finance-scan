@@ -1,10 +1,19 @@
 import assert from "assert";
-import { runServerScan, ScanBudgetError, SCAN_MAX_SUBREQUESTS } from "./scan-api.mjs";
-import { DEFAULT_RULES, confidenceFromChecks } from "./scan-scoring.mjs";
+import {
+  runServerScan,
+  ScanBudgetError,
+  SCAN_MAX_SUBREQUESTS,
+  SCAN_MAX_TICKERS,
+  SCAN_REQUESTS_PER_SYMBOL,
+  tickersFromHlXyzMeta,
+  getDefaultXyzScanTickers,
+  parseScanBodyTickers,
+  checkSubrequestBudget,
+} from "./scan-api.mjs";
+import { confidenceFromChecks } from "./scan-scoring.mjs";
 
 let calls = 0;
 const deps = {
-  loadUniverse: async () => [{ symbol: "AAA", name: "A" }],
   fetchQuote: async () => {
     calls += 1;
     return { quoteSummary: { result: [{}] } };
@@ -30,25 +39,63 @@ const deps = {
   },
 };
 
-const out = await runServerScan(deps, { nowMs: Date.UTC(2026, 9, 3) });
+const out = await runServerScan(deps, { nowMs: Date.UTC(2026, 9, 3), tickers: ["AAA"] });
 assert.ok(out.scan_time);
+assert.equal(out.ticker_count, 1);
 assert.equal(calls, 3);
+
+const bodyTickers = parseScanBodyTickers(["nvda", "NVDA", "TSLA"]);
+assert.deepEqual(bodyTickers, ["NVDA", "TSLA"]);
+
+let bodyBudget = false;
+try {
+  parseScanBodyTickers(new Array(SCAN_MAX_TICKERS + 1).fill("AAPL"));
+} catch (e) {
+  bodyBudget = e instanceof ScanBudgetError;
+}
+assert.ok(bodyBudget, "body ticker cap should raise ScanBudgetError");
+
+const allowed = new Set(["NVDA", "TSLA", "HOOD"]);
+const meta = {
+  universe: [{ name: "xyz:NVDA" }, { name: "xyz:TSLA" }, { name: "xyz:XYZ100" }, { name: "BTC" }],
+};
+const filtered = tickersFromHlXyzMeta(meta, allowed);
+assert.deepEqual(filtered, ["NVDA", "TSLA"]);
+
+const cache = {
+  _store: new Map(),
+  async match(req) {
+    return this._store.get(req.url) || null;
+  },
+  async put(req, res) {
+    this._store.set(req.url, res);
+  },
+};
+let fetchCalls = 0;
+const fetchMock = async () => {
+  fetchCalls += 1;
+  return {
+    ok: true,
+    async json() {
+      return meta;
+    },
+  };
+};
+
+const first = await getDefaultXyzScanTickers({ fetch: fetchMock, cache, allowedSymbols: allowed });
+assert.deepEqual(first, ["NVDA", "TSLA"]);
+assert.equal(fetchCalls, 1);
+const second = await getDefaultXyzScanTickers({ fetch: fetchMock, cache, allowedSymbols: allowed });
+assert.deepEqual(second, ["NVDA", "TSLA"]);
+assert.equal(fetchCalls, 1, "second call should hit cache");
 
 let threw = false;
 try {
-  await runServerScan(
-    {
-      loadUniverse: async () => Array.from({ length: Math.floor(SCAN_MAX_SUBREQUESTS / 3) + 1 }, (_, i) => ({ symbol: "S" + i })),
-      fetchQuote: deps.fetchQuote,
-      fetchChart: deps.fetchChart,
-      fetchNews: deps.fetchNews,
-    },
-    { nowMs: Date.UTC(2026, 9, 3) },
-  );
+  checkSubrequestBudget(Math.floor(SCAN_MAX_SUBREQUESTS / SCAN_REQUESTS_PER_SYMBOL) + 1);
 } catch (e) {
   threw = e instanceof ScanBudgetError;
 }
-assert.ok(threw, "expected ScanBudgetError for oversized universe");
+assert.ok(threw, "expected ScanBudgetError for oversized ticker count");
 
 const tight = [true, true, true, true, true, true];
 const tech = [true, true, true, true, true, true];

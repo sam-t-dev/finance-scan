@@ -1,6 +1,14 @@
 import { withSecurity } from "./security.js";
-import { authorizeScanRequest, runServerScan, ScanBudgetError } from "./scan-api.mjs";
+import {
+  authorizeScanRequest,
+  runServerScan,
+  ScanBudgetError,
+  getDefaultXyzScanTickers,
+  parseScanBodyTickers,
+} from "./scan-api.mjs";
 import universeData from "./universe.json";
+
+const SCAN_ALLOWED_SYMBOLS = new Set(universeData.map((row) => row.symbol));
 const FILES = {}; // BUILD_FILES
 const ROUTES = {
   "/index.html": "index.html",
@@ -186,9 +194,28 @@ const app = {
         return new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401, headers: { ...cors, "content-type": "application/json", "cache-control": "no-store" } });
       }
       try {
-        const payload = await runServerScan({
-          loadUniverse: async () => universeData,
-          fetchQuote: async (symbol) => {
+        let bodyTickers = null;
+        const rawBody = await req.text();
+        if (rawBody && rawBody.trim()) {
+          const parsed = JSON.parse(rawBody);
+          if (parsed && parsed.tickers != null) {
+            bodyTickers = parseScanBodyTickers(parsed.tickers);
+          }
+        }
+        const payload = await runServerScan(
+          {
+            loadUniverse:
+              bodyTickers == null
+                ? async () => {
+                    const tickers = await getDefaultXyzScanTickers({
+                      fetch,
+                      cache: caches.default,
+                      allowedSymbols: SCAN_ALLOWED_SYMBOLS,
+                    });
+                    return tickers.map((symbol) => ({ symbol }));
+                  }
+                : undefined,
+            fetchQuote: async (symbol) => {
             const up = await yahooQuote(symbol);
             if (!up.ok) throw new Error("quote " + symbol + " " + up.status);
             return up.json();
@@ -207,11 +234,19 @@ const app = {
             if (!up.ok) return {};
             return up.json();
           },
-        });
+          },
+          { tickers: bodyTickers || undefined },
+        );
         return new Response(JSON.stringify(payload), {
           headers: { ...cors, "content-type": "application/json", "cache-control": "no-store" },
         });
       } catch (e) {
+        if (e instanceof SyntaxError || (e && e.message && /invalid ticker|tickers must/.test(String(e.message)))) {
+          return new Response(JSON.stringify({ error: "Bad request", message: String(e.message) }), {
+            status: 400,
+            headers: { ...cors, "content-type": "application/json", "cache-control": "no-store" },
+          });
+        }
         if (e instanceof ScanBudgetError) {
           return new Response(JSON.stringify({ error: e.message, detail: e.detail }), {
             status: 507,
