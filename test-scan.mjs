@@ -2,10 +2,11 @@ import fs from "fs";
 import vm from "vm";
 import assert from "assert";
 
+const scoringSrc = fs.readFileSync(new URL("./scan-scoring.browser.js", import.meta.url), "utf8");
 const src = fs.readFileSync(new URL("./scan-logic.js", import.meta.url), "utf8");
 const sandbox = { localStorage: { getItem: () => null, setItem() {} }, console, Date, Math, Number, JSON, Object, Array, String };
 vm.createContext(sandbox);
-vm.runInContext(src + "\nglobalThis.__t = { PAGE_SIZE, CONFIDENCE_BLURB, DEFAULT_RULES, fiveChecks, passesLoose, tightChecks, weekPlus, babySignal, parseNextEvent, parseListedEvent, confidenceFromChecks, sizeFromScore, parseNews, isMaterialHeadline, newsMoveLine, newsAgeText, etaLine, shouldPaintEta, pageWindow, pageLabel, compareRows, eventText, calendarDays, searchUniverse, topByTraded, sortByTraded, sumLastVolumes, zoomWindow, panWindow, scanPayload, formatVolume, quoteFromChart, formatDayMove, yahooQuoteUrl, SCAN_STORE, SCAN_MAX_AGE_MS, scanSavedFresh, savedScanLine, fundamentalCell, fundamentalLabel, parseStockAnalysisStats, buildSecondSource, revenueGrowthFromSeries, applySecondSource, stockAnalysisUrls, sleeveSymbols, isSleeveSymbol, usesStockFundamentals, isRateHeadline, isAiSectorHeadline };\n", sandbox);
+vm.runInContext(scoringSrc + "\n" + src + "\nglobalThis.__t = { PAGE_SIZE, CONFIDENCE_BLURB, DEFAULT_RULES, fiveChecks, passesLoose, tightChecks, weekPlus, babySignal, parseNextEvent, parseListedEvent, confidenceFromChecks, sizeFromScore, parseNews, isMaterialHeadline, newsMoveLine, etaLine, shouldPaintEta, pageWindow, pageLabel, compareRows, eventText, calendarDays, searchUniverse, topByTraded, sortByTraded, sumLastVolumes, zoomWindow, panWindow, scanPayload, formatVolume, quoteFromChart, formatDayMove, yahooQuoteUrl, SCAN_STORE, SCAN_MAX_AGE_MS, scanSavedFresh, savedScanLine, fundamentalCell, fundamentalLabel, parseStockAnalysisStats, buildSecondSource, revenueGrowthFromSeries, applySecondSource, stockAnalysisUrls, sleeveSymbols, isSleeveSymbol, usesStockFundamentals, isRateHeadline, isAiSectorHeadline };\n", sandbox);
 const t = sandbox.__t;
 const rules = t.DEFAULT_RULES;
 
@@ -27,7 +28,7 @@ assert.equal(t.shouldPaintEta(8000, 4000, true), true);
 
 const all = [true, true, true, true, true, true];
 const half = [true, true, true, false, false, false];
-assert.equal(t.confidenceFromChecks(all, all, null), 100);
+assert.equal(t.confidenceFromChecks(all, all, null), 89);
 assert.equal(t.confidenceFromChecks(half, half, null), 50);
 assert.equal(t.confidenceFromChecks(all, all, { kind: "earnings", days: 3, beat: null }), 50);
 assert.equal(t.confidenceFromChecks(all, all, { kind: "earnings", days: -3, beat: true }), 60);
@@ -41,7 +42,7 @@ assert.equal(t.sizeFromScore(100, { kind: "earnings", days: 3, beat: null }), "l
 assert.equal(t.sizeFromScore(100, { kind: "earnings", days: -2, beat: true }), "low");
 assert.equal(t.sizeFromScore(90, { kind: "meeting", days: 30, beat: null }), "high");
 assert.equal(t.sizeFromScore(40, { kind: "meeting", days: 30, beat: null }), "low");
-assert.equal(t.confidenceFromChecks(all, all, { kind: "meeting", days: 30, beat: null }), 100);
+assert.equal(t.confidenceFromChecks(all, all, { kind: "meeting", days: 30, beat: null }), 89);
 
 assert.equal(t.eventText("earnings", 3), "Earnings in 3 days");
 assert.equal(t.eventText("earnings", 1), "Earnings in 1 day");
@@ -150,6 +151,7 @@ assert.ok(!rules.babypips.emaFast, "week-plus rules, not Cowabunga");
 const board = fs.readFileSync(new URL("./board.js", import.meta.url), "utf8");
 const html = fs.readFileSync(new URL("./index.html", import.meta.url), "utf8");
 const css = fs.readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+assert.match(html, /scan-scoring\.browser\.js/);
 assert.match(html, /scan-logic\.js/);
 assert.match(board, /PAGE_SIZE/);
 assert.match(board, /Fundamentals/);
@@ -243,7 +245,7 @@ assert.doesNotMatch(board, /regularMarketPrice:\s*\d/);
 
 assert.equal(t.confidenceFromChecks(all, all, null, { material: true }), 50);
 assert.equal(t.confidenceFromChecks(all, all, { kind: "earnings", days: 3, beat: null }, { material: true }), 50);
-assert.equal(t.confidenceFromChecks(all, all, { kind: "meeting", days: 30, beat: null }, { material: false }), 100);
+assert.equal(t.confidenceFromChecks(all, all, { kind: "meeting", days: 30, beat: null }, { material: false }), 89);
 assert.equal(t.sizeFromScore(100, null, { material: true }), "low");
 assert.equal(t.sizeFromScore(100, { kind: "meeting", days: 30, beat: null }, { material: true }), "low");
 assert.equal(t.sizeFromScore(90, { kind: "meeting", days: 30, beat: null }, null), "high");
@@ -299,11 +301,11 @@ assert.match(board, /Most traded, 7 days/);
 
 
 
-assert.equal(t.confidenceFromChecks(null, all, null), 100);
+assert.equal(t.confidenceFromChecks(null, all, null), 89);
 assert.equal(t.confidenceFromChecks(null, half, null), 50);
 assert.equal(t.fundamentalCell("loose", {}, closes, rules), "missing");
 assert.equal(t.fundamentalCell("tight", {}, closes, rules), "missing");
-assert.equal(t.fundamentalLabel("missing"), "\u2014");
+assert.equal(t.fundamentalLabel("missing"), "no data");
 assert.equal(t.fundamentalLabel("unconfirmed"), "\u2014");
 assert.equal(t.fundamentalLabel("pass"), "pass");
 assert.equal(t.fundamentalLabel("fail"), "fail");

@@ -1,4 +1,6 @@
-# Deploy: node build-worker.mjs && npx wrangler deploy   (secret OM_KEY is kept by Cloudflare across deploys)
+# Deploy: node build-worker.mjs && npx wrangler deploy
+# Secrets (set once per worker): SCAN_API_TOKEN, OM_KEY (existing)
+#   npx wrangler secret put SCAN_API_TOKEN
 name = "finance-scan-proxy"
 main = "dist-worker.js"
 compatibility_date = "2026-01-01"
