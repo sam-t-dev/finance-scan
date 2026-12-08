@@ -574,6 +574,10 @@ function drawHome() {
   board.innerHTML = "";
   const card = document.createElement("section");
   card.className = "home-board";
+  const cryptoWrap = document.createElement("section");
+  cryptoWrap.className = "crypto-board card";
+  cryptoWrap.innerHTML =
+    "<div class='wide-head'><span class='htitle'>\u20bf Crypto</span><span class='muted'>Hyperliquid \u00b7 daily trend + 4h pullback</span></div><div id='cryptoGrid' class='crypto-grid'><p class='muted'>Loading crypto scan\u2026</p></div>";
   const cats = document.createElement("div");
   cats.className = "cats home";
   const icons = {
@@ -609,8 +613,74 @@ function drawHome() {
   head.append(title, note);
   const list = document.createElement("div");
   list.className = "wides cols";
-  card.append(cats, head, list);
+  card.append(cryptoWrap, cats, head, list);
   board.appendChild(card);
+  function coinIcon(sym) {
+    if (sym === "BTC") return "\u20bf";
+    if (sym === "ETH") return "\u039e";
+    if (sym === "SOL") return "\u25ce";
+    return "\u25c6";
+  }
+  function fmtPx(v) {
+    if (v == null || !Number.isFinite(Number(v))) return "\u2014";
+    const n = Number(v);
+    return n >= 1000 ? n.toFixed(0) : n >= 1 ? n.toFixed(2) : n.toFixed(4);
+  }
+  function paintCrypto(rows) {
+    const grid = document.getElementById("cryptoGrid");
+    if (!grid) return;
+    if (!rows.length) {
+      grid.innerHTML = "<p class='muted'>No crypto rows.</p>";
+      return;
+    }
+    grid.innerHTML = "";
+    rows.forEach((row) => {
+      const el = document.createElement("article");
+      el.className = "crypto-card";
+      const sig = row.signal ? "pass" : "wait";
+      const side = row.side && row.side !== "none" ? row.side : "flat";
+      const rr = row.rr != null && Number.isFinite(row.rr) ? row.rr.toFixed(2) + "R" : "\u2014";
+      el.innerHTML =
+        "<div class='cc-head'><span class='cc-ico'>" +
+        coinIcon(row.coin) +
+        "</span><b>" +
+        esc(row.coin) +
+        "</b><span class='res " +
+        sig +
+        "'>" +
+        (row.signal ? "\u2713 signal" : "\u23f8 wait") +
+        "</span></div>" +
+        "<div class='cc-price'>" +
+        esc(fmtPx(row.price)) +
+        "</div>" +
+        "<dl class='cc-facts'>" +
+        "<dt>\u2197 trend</dt><dd>" +
+        esc(row.trend || "none") +
+        "</dd>" +
+        "<dt>\u2194 side</dt><dd class='" +
+        (side === "long" ? "pass" : side === "short" ? "fail" : "") +
+        "'>" +
+        esc(side) +
+        "</dd>" +
+        "<dt>\u26d4 stop</dt><dd>" +
+        esc(fmtPx(row.stop)) +
+        "</dd>" +
+        "<dt>\ud83c\udfaf target</dt><dd>" +
+        esc(fmtPx(row.target)) +
+        "</dd>" +
+        "<dt>\ud83d\udccf R:R</dt><dd>" +
+        esc(rr) +
+        "</dd>" +
+        "</dl>";
+      grid.appendChild(el);
+    });
+  }
+  getJson(apiBase() + "/api/crypto")
+    .then((data) => paintCrypto(data.results || []))
+    .catch(() => {
+      const grid = document.getElementById("cryptoGrid");
+      if (grid) grid.innerHTML = "<p class='muted'>Could not load crypto scan.</p>";
+    });
   const home = { rows: [], dir: "down", label: "listed volume" };
   function paint() {
     const ordered = sortByTraded(home.rows, home.dir);

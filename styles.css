@@ -117,6 +117,19 @@ label span { display:block; color:var(--muted); font-size:12px; margin-bottom:4p
 .jr-meta { font-size:12px; color:var(--muted); margin-top:4px; line-height:1.35; }
 .journal-foot { text-align:center; font-size:12px; margin:0; }
 @media (min-width:560px) { .stat-grid { grid-template-columns:repeat(4,1fr); } }
+
+.crypto-board { margin-bottom:14px; padding:14px; }
+.crypto-grid { display:grid; gap:10px; grid-template-columns:1fr; }
+.crypto-card { border:1px solid var(--line); border-radius:12px; padding:12px 14px; background:var(--bg); }
+.cc-head { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.cc-head b { font-size:17px; }
+.cc-ico { font-size:20px; width:28px; text-align:center; }
+.cc-head .res { margin-left:auto; font-size:11px; }
+.cc-price { font-size:26px; font-weight:700; font-variant-numeric:tabular-nums; margin:6px 0 8px; }
+.cc-facts { display:grid; grid-template-columns:auto 1fr; gap:4px 10px; margin:0; font-size:13px; }
+.cc-facts dt { color:var(--muted); margin:0; }
+.cc-facts dd { margin:0; text-align:right; font-weight:650; font-variant-numeric:tabular-nums; }
+@media (min-width:640px) { .crypto-grid { grid-template-columns:repeat(3,1fr); } }
 .src { color:var(--muted); font-weight:400; letter-spacing:0; text-transform:none; margin-left:4px; }
 
 .ruleblock { font-size: 11px; line-height: 1.35; text-align: left; text-transform: none; letter-spacing: 0; font-weight: 400; }

@@ -22,8 +22,12 @@ export function isJournalApiPath(pathname) {
   return pathname === "/api/journal" || pathname.startsWith("/api/journal/");
 }
 
+export function isCryptoApiPath(pathname) {
+  return pathname === "/api/crypto" || pathname.startsWith("/api/crypto/");
+}
+
 export function scanOrJournalApi(pathname) {
-  return isScanApiPath(pathname) || isJournalApiPath(pathname);
+  return isScanApiPath(pathname) || isJournalApiPath(pathname) || isCryptoApiPath(pathname);
 }
 
 function jsonErr(status, obj) {
