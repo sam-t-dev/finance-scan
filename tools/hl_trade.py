@@ -10,10 +10,10 @@ import os
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
-RISK_PCT = 0.02
+RISK_PCT = 0.05
 RISK_OVERSHOOT_MULT = 1.25
 MAX_LEVERAGE = 5
-MAX_OPEN_POSITIONS = 3
+MAX_OPEN_POSITIONS = 10
 MAX_SPREAD_PCT = 0.005
 MIN_VOLUME_USD = 100_000
 MIN_NOTIONAL_USD = 10
@@ -83,6 +83,88 @@ def cap_size_by_leverage(notional: float, account_value: float) -> float:
 
 def risk_usd_at_fill(account_value: float, entry: float, stop: float, size: float) -> float:
     return abs(entry - stop) * size
+
+
+def spot_usdc_total(spot_state: Dict[str, Any]) -> float:
+    for bal in spot_state.get("balances") or []:
+        if bal and str(bal.get("coin") or "").upper() == "USDC":
+            return float(bal.get("total") or 0)
+    return 0.0
+
+
+def sum_perp_unrealized(*states: Dict[str, Any]) -> float:
+    total = 0.0
+    for st in states:
+        for ap in st.get("assetPositions") or []:
+            pos = (ap or {}).get("position") or {}
+            total += float(pos.get("unrealizedPnl") or 0)
+    return total
+
+
+def parse_unified_account(abstraction_resp: Any) -> Optional[bool]:
+    if abstraction_resp is None:
+        return None
+    if isinstance(abstraction_resp, str):
+        if abstraction_resp in ("unifiedAccount", "u"):
+            return True
+        if abstraction_resp in ("disabled", "i"):
+            return False
+        return None
+    if isinstance(abstraction_resp, dict):
+        for key in ("abstraction", "userAbstraction", "mode", "value"):
+            if key not in abstraction_resp:
+                continue
+            v = abstraction_resp.get(key)
+            if v in ("unifiedAccount", "u"):
+                return True
+            if v in ("disabled", "i"):
+                return False
+    return None
+
+
+def is_unified_account(info: Any, address: str) -> Optional[bool]:
+    if not hasattr(info, "query_user_abstraction_state"):
+        return None
+    try:
+        return parse_unified_account(info.query_user_abstraction_state(address))
+    except Exception:
+        return None
+
+
+def compute_account_value(info: Any, address: str) -> Dict[str, Any]:
+    main_st = info.user_state(address, MAIN_DEX)
+    xyz_st = info.user_state(address, HIP3_DEX)
+    spot_st = info.spot_user_state(address)
+
+    perp_main = float((main_st.get("marginSummary") or {}).get("accountValue") or 0)
+    perp_xyz = float((xyz_st.get("marginSummary") or {}).get("accountValue") or 0)
+    perp_total = perp_main + perp_xyz
+    spot_usdc = spot_usdc_total(spot_st)
+    perp_upnl = sum_perp_unrealized(main_st, xyz_st)
+    unified = is_unified_account(info, address)
+
+    if unified is True:
+        account_value = perp_total + spot_usdc
+        method = "unified_spot_plus_perp"
+    elif unified is False and perp_total > 0:
+        account_value = perp_total
+        method = "perp_only"
+    else:
+        account_value = max(perp_total, spot_usdc + perp_upnl)
+        method = "max_fallback"
+
+    return {
+        "accountValue": account_value,
+        "breakdown": {
+            "perpMainAccountValue": perp_main,
+            "perpXyzAccountValue": perp_xyz,
+            "perpTotal": perp_total,
+            "spotUsdcTotal": spot_usdc,
+            "perpUnrealizedPnl": perp_upnl,
+            "unified": unified,
+            "method": method,
+        },
+    }
 
 
 def collect_open_positions(info: Any, address: str) -> List[Dict[str, Any]]:
@@ -383,17 +465,23 @@ def execute_trade(plan: Dict[str, Any], *, dry_run: bool, exchange: Any = None) 
 
 
 def build_account_summary(info: Any, address: str) -> Dict[str, Any]:
-    summary: Dict[str, Any] = {"account": address, "dexes": {}}
-    total_account_value = 0.0
+    av_pack = compute_account_value(info, address)
+    summary: Dict[str, Any] = {
+        "account": address,
+        "accountValue": av_pack["accountValue"],
+        "accountValueBreakdown": av_pack["breakdown"],
+        "dexes": {},
+    }
     positions_out: List[Dict[str, Any]] = []
     triggers_out: List[Dict[str, Any]] = []
+
+    spot_st = info.spot_user_state(address)
+    summary["spot"] = {"usdcTotal": spot_usdc_total(spot_st)}
 
     for dex in PERP_DEXS:
         st = info.user_state(address, dex)
         ms = st.get("marginSummary") or {}
         av = float(ms.get("accountValue") or 0)
-        if dex == MAIN_DEX:
-            total_account_value = av
         label = "main" if dex == MAIN_DEX else dex
         summary["dexes"][label] = {
             "accountValue": av,
@@ -432,7 +520,6 @@ def build_account_summary(info: Any, address: str) -> Dict[str, Any]:
                 }
             )
 
-    summary["accountValue"] = total_account_value
     summary["openPositions"] = positions_out
     summary["restingTriggerOrders"] = triggers_out
     return summary
@@ -472,8 +559,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 1
 
     exists, bid, ask, vol, asset_info = fetch_market_context(info, coin)
-    user_main = info.user_state(account, MAIN_DEX)
-    account_value = float((user_main.get("marginSummary") or {}).get("accountValue") or 0)
+    account_value = compute_account_value(info, account)["accountValue"]
     positions = collect_open_positions(info, account)
 
     sz_decimals = int((asset_info or {}).get("szDecimals") or 0)

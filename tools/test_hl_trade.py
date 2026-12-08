@@ -30,7 +30,7 @@ class TestHlTrade(unittest.TestCase):
 
     def test_position_size_risk(self):
         sz = hl_trade.position_size_usd(10_000, 100, 95)
-        self.assertAlmostEqual(sz, (10_000 * 0.02) / 5)
+        self.assertAlmostEqual(sz, (10_000 * 0.05) / 5)
 
     def test_wider_stop_smaller_size(self):
         tight = hl_trade.position_size_usd(10_000, 100, 95)
@@ -108,11 +108,8 @@ class TestHlTrade(unittest.TestCase):
         self.assertEqual(plan["reason"], "position_already_open")
 
     def test_max_positions_both_dexes(self):
-        positions = [
-            {"coin": "BTC", "szi": "1", "dex": "main"},
-            {"coin": "xyz:TSLA", "szi": "1", "dex": "xyz"},
-            {"coin": "xyz:HOOD", "szi": "1", "dex": "xyz"},
-        ]
+        positions = [{"coin": f"xyz:X{i}", "szi": "1", "dex": "xyz"} for i in range(9)]
+        positions.append({"coin": "BTC", "szi": "1", "dex": "main"})
         plan = hl_trade.evaluate_trade(
             coin="xyz:NVDA",
             side="long",
@@ -256,20 +253,51 @@ class TestHlTrade(unittest.TestCase):
             )
         self.assertEqual(rc, 1)
 
-    def test_account_summary_json(self):
+    def test_unified_account_value_spot_plus_perp(self):
         info = MagicMock()
         info.user_state.side_effect = [
-            {"marginSummary": {"accountValue": "10000"}, "assetPositions": []},
-            {
-                "marginSummary": {"accountValue": "0"},
-                "assetPositions": [{"position": {"coin": "xyz:NVDA", "szi": "1", "entryPx": "100", "unrealizedPnl": "2"}}],
-            },
+            {"marginSummary": {"accountValue": "0"}, "assetPositions": []},
+            {"marginSummary": {"accountValue": "0"}, "assetPositions": []},
         ]
+        info.spot_user_state.return_value = {"balances": [{"coin": "USDC", "total": "25000"}]}
+        info.query_user_abstraction_state.return_value = "unifiedAccount"
+        pack = hl_trade.compute_account_value(info, "0xabc")
+        self.assertEqual(pack["accountValue"], 25000)
+        self.assertEqual(pack["breakdown"]["method"], "unified_spot_plus_perp")
+
+    def test_perp_only_when_not_unified(self):
+        info = MagicMock()
+        info.user_state.side_effect = [
+            {"marginSummary": {"accountValue": "8000"}, "assetPositions": []},
+            {"marginSummary": {"accountValue": "1000"}, "assetPositions": []},
+        ]
+        info.spot_user_state.return_value = {"balances": [{"coin": "USDC", "total": "5000"}]}
+        info.query_user_abstraction_state.return_value = "disabled"
+        pack = hl_trade.compute_account_value(info, "0xabc")
+        self.assertEqual(pack["accountValue"], 9000)
+        self.assertEqual(pack["breakdown"]["method"], "perp_only")
+
+    def test_account_summary_json(self):
+        info = MagicMock()
+
+        def user_state(_addr, dex):
+            if dex == hl_trade.HIP3_DEX:
+                return {
+                    "marginSummary": {"accountValue": "0"},
+                    "assetPositions": [{"position": {"coin": "xyz:NVDA", "szi": "1", "entryPx": "100", "unrealizedPnl": "2"}}],
+                }
+            return {"marginSummary": {"accountValue": "0"}, "assetPositions": []}
+
+        info.user_state.side_effect = user_state
+        info.spot_user_state.return_value = {"balances": [{"coin": "USDC", "total": "10000"}]}
+        info.query_user_abstraction_state.return_value = "unifiedAccount"
         info.frontend_open_orders.return_value = [
             {"coin": "xyz:NVDA", "isTrigger": True, "triggerPx": "90", "sz": "1", "side": "A", "orderType": "Stop Market"}
         ]
         out = hl_trade.build_account_summary(info, "0xabc")
         self.assertEqual(out["accountValue"], 10000)
+        self.assertIn("accountValueBreakdown", out)
+        self.assertEqual(out["spot"]["usdcTotal"], 10000)
         self.assertEqual(len(out["openPositions"]), 1)
         self.assertEqual(len(out["restingTriggerOrders"]), 2)
 
