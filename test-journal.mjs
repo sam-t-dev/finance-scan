@@ -1,11 +1,6 @@
 import assert from "assert";
 import { validateAccessClaims, parseJwt, verifyAccessJwt, resolveJwkByKid, _resetJwksCacheForTests } from "./access-jwt.mjs";
-import {
-  enforceSiteAccess,
-  CUSTOM_DOMAIN,
-  SITE_ORIGIN,
-  isWorkersDevHost,
-} from "./site-access.mjs";
+import { enforceSiteAccess, isWorkersDevHost } from "./site-access.mjs";
 import {
   computeCloseMetrics,
   journalCoin,
@@ -13,6 +8,7 @@ import {
   handleJournalRequest,
 } from "./journal-api.mjs";
 
+const WORKER_HOST = "finance-scan-proxy.fr-labs.workers.dev";
 const envAccess = { ACCESS_TEAM: "frlabs", ACCESS_AUD: "aud-test-123", SCAN_API_TOKEN: "tok" };
 
 assert.equal(journalCoin("stock", "nvda"), "xyz:NVDA");
@@ -58,31 +54,30 @@ function authOk(req, env) {
   return h === "Bearer " + env.SCAN_API_TOKEN;
 }
 
-let req = new Request("https://finance-scan-proxy.workers.dev/journal.html", { method: "GET" });
+let req = new Request(`https://${WORKER_HOST}/journal.html`, { method: "GET" });
 let gate = await enforceSiteAccess(req, new URL(req.url), envAccess, authOk);
-assert.equal(gate.status, 302);
-assert.equal(gate.headers.get("location"), SITE_ORIGIN + "/journal.html");
+assert.equal(gate.status, 403);
 
-req = new Request("https://finance-scan-proxy.workers.dev/api/journal", { method: "POST", headers: {} });
+req = new Request(`https://${WORKER_HOST}/yahoo/quote?symbol=AAPL`, { method: "GET" });
+gate = await enforceSiteAccess(req, new URL(req.url), envAccess, authOk);
+assert.equal(gate.status, 403);
+
+req = new Request(`https://${WORKER_HOST}/api/journal`, { method: "POST", headers: {} });
 gate = await enforceSiteAccess(req, new URL(req.url), envAccess, authOk);
 assert.equal(gate.status, 401);
 
-req = new Request("https://finance-scan-proxy.workers.dev/api/journal", {
+req = new Request(`https://${WORKER_HOST}/api/journal`, {
   method: "POST",
   headers: { authorization: "Bearer tok" },
 });
 gate = await enforceSiteAccess(req, new URL(req.url), envAccess, authOk);
 assert.equal(gate, null);
 
-req = new Request(`https://${CUSTOM_DOMAIN}/journal.html`, { method: "GET" });
-gate = await enforceSiteAccess(req, new URL(req.url), envAccess, authOk);
-assert.equal(gate.status, 403);
-
-req = new Request(`https://${CUSTOM_DOMAIN}/api/journal`, { method: "POST", headers: { authorization: "Bearer tok" } });
+req = new Request(`https://${WORKER_HOST}/api/journal`, { method: "GET", headers: { authorization: "Bearer tok" } });
 gate = await enforceSiteAccess(req, new URL(req.url), envAccess, authOk);
 assert.equal(gate, null);
 
-req = new Request(`https://${CUSTOM_DOMAIN}/yahoo/quote?symbol=AAPL`, { method: "GET" });
+req = new Request(`https://${WORKER_HOST}/api/journal`, { method: "GET", headers: {} });
 gate = await enforceSiteAccess(req, new URL(req.url), envAccess, authOk);
 assert.equal(gate.status, 403);
 
@@ -90,11 +85,7 @@ req = new Request("https://evil.example/index.html", { method: "GET" });
 gate = await enforceSiteAccess(req, new URL(req.url), envAccess, authOk);
 assert.equal(gate.status, 403);
 
-req = new Request(`https://${CUSTOM_DOMAIN}/secret-path`, { method: "GET" });
-gate = await enforceSiteAccess(req, new URL(req.url), envAccess, authOk);
-assert.equal(gate.status, 403);
-
-assert.ok(isWorkersDevHost("finance-scan-proxy.workers.dev"));
+assert.ok(isWorkersDevHost(WORKER_HOST));
 
 _resetJwksCacheForTests();
 let jwksFetches = 0;
