@@ -67,13 +67,28 @@ for (const page of htmlPages) {
   }
 }
 
-const missing = [...required].filter((name) => !buildFiles.has(name)).sort();
+const missingFiles = [...required].filter((name) => !buildFiles.has(name)).sort();
 assert.equal(
-  missing.length,
+  missingFiles.length,
   0,
-  `build-worker.mjs files map missing assets referenced by HTML/JS: ${missing.join(", ")}`,
+  `build-worker.mjs files map missing assets referenced by HTML/JS: ${missingFiles.join(", ")}`,
+);
+
+const workerSrc = fs.readFileSync(path.join(root, "worker.js"), "utf8");
+const routesBlock = workerSrc.match(/const ROUTES = \{([\s\S]*?)\};/);
+assert.ok(routesBlock, "worker.js must define const ROUTES = { ... }");
+const routeTargets = new Set();
+for (const m of routesBlock[1].matchAll(/:\s*"([^"]+)"/g)) {
+  routeTargets.add(m[1]);
+}
+
+const missingRoutes = [...required].filter((name) => !routeTargets.has(name)).sort();
+assert.equal(
+  missingRoutes.length,
+  0,
+  `worker.js ROUTES missing entries for assets referenced by HTML/JS: ${missingRoutes.join(", ")}`,
 );
 
 console.log(
-  `build assets ok (${buildFiles.size} in map, ${required.size} required from HTML/JS)`,
+  `build assets ok (${buildFiles.size} in files map, ${routeTargets.size} route targets, ${required.size} required from HTML/JS)`,
 );
