@@ -574,6 +574,13 @@ function drawHome() {
   board.innerHTML = "";
   const card = document.createElement("section");
   card.className = "home-board";
+  const portfolioWrap = document.createElement("section");
+  portfolioWrap.className = "portfolio-board card";
+  portfolioWrap.innerHTML =
+    "<div class='wide-head'><span class='htitle'>\ud83d\udcbc Portfolio &amp; Baskets</span><span class='muted'>HL read-only \u00b7 watchlist returns</span></div>" +
+    "<div id='pfAv' class='pf-av muted'>\u2026</div>" +
+    "<div id='portfolioGrid' class='portfolio-grid'><p class='muted'>Loading positions\u2026</p></div>" +
+    "<div class='baskets-watch'><div class='wide-head'><span class='htitle'>\ud83e\uddfa Baskets</span><a class='muted' href='baskets.html'>Generate \u2192</a></div><div id='basketsWatch'></div></div>";
   const cryptoWrap = document.createElement("section");
   cryptoWrap.className = "crypto-board card";
   cryptoWrap.innerHTML =
@@ -613,7 +620,7 @@ function drawHome() {
   head.append(title, note);
   const list = document.createElement("div");
   list.className = "wides cols";
-  card.append(cryptoWrap, cats, head, list);
+  card.append(portfolioWrap, cryptoWrap, cats, head, list);
   board.appendChild(card);
   function coinIcon(sym) {
     if (sym === "BTC") return "\u20bf";
@@ -675,6 +682,108 @@ function drawHome() {
       grid.appendChild(el);
     });
   }
+  function fmtUsdHome(v) {
+    if (v == null || !Number.isFinite(Number(v))) return "\u2014";
+    const n = Number(v);
+    const sign = n < 0 ? "-" : "";
+    return sign + "$" + Math.abs(n).toFixed(2);
+  }
+  function fmtPctHome(v) {
+    if (v == null || !Number.isFinite(Number(v))) return "\u2014";
+    return (Number(v) * 100).toFixed(2) + "%";
+  }
+  function paintPortfolio(data) {
+    const avEl = document.getElementById("pfAv");
+    const grid = document.getElementById("portfolioGrid");
+    if (avEl) avEl.textContent = fmtUsdHome(data.accountValue);
+    if (!grid) return;
+    const rows = data.positions || [];
+    if (!rows.length) {
+      grid.innerHTML = "<p class='muted'>No open perp positions.</p>";
+      return;
+    }
+    grid.innerHTML = "";
+    rows.forEach((p) => {
+      const el = document.createElement("article");
+      el.className = "portfolio-pos";
+      const sideIco = p.side === "short" ? "\ud83d\udd3b" : p.side === "long" ? "\ud83d\udd3a" : "\u2796";
+      const badge = p.hasStop ? "" : "<span class='pf-badge'>NO STOP</span>";
+      el.innerHTML =
+        "<div class='pf-head'>" +
+        sideIco +
+        " <b>" +
+        esc(p.coin) +
+        "</b> " +
+        badge +
+        "</div>" +
+        "<div class='pf-meta'>sz " +
+        esc(p.size) +
+        " \u00b7 entry " +
+        esc(fmtPx(p.entry)) +
+        " \u00b7 mark " +
+        esc(fmtPx(p.mark)) +
+        "</div>" +
+        "<div class='pf-meta'>uPnL " +
+        esc(fmtUsdHome(p.unrealizedPnl)) +
+        " (" +
+        esc(fmtPctHome(p.unrealizedPnlPct)) +
+        ") \u00b7 stop " +
+        esc(fmtPx(p.stop)) +
+        " \u00b7 TP " +
+        esc(fmtPx(p.takeProfit)) +
+        "</div>";
+      grid.appendChild(el);
+    });
+  }
+  function paintBasketsWatch(rows) {
+    const el = document.getElementById("basketsWatch");
+    if (!el) return;
+    if (!rows.length) {
+      el.innerHTML = "<p class='muted'>No saved baskets. <a href='baskets.html'>Generate one</a>.</p>";
+      return;
+    }
+    el.innerHTML = "";
+    rows.forEach((b) => {
+      const det = document.createElement("details");
+      det.className = "basket-watch";
+      det.open = rows.length <= 2;
+      const ret = b.returnPct != null ? (Number(b.returnPct) * 100).toFixed(2) + "%" : "\u2014";
+      const tone = Number(b.returnPct) > 0 ? "pass" : Number(b.returnPct) < 0 ? "fail" : "muted";
+      let summary = document.createElement("summary");
+      summary.innerHTML = "\ud83e\uddfa " + esc(b.name) + " <span class='" + tone + "'>" + esc(ret) + "</span>";
+      det.appendChild(summary);
+      (b.legs || []).forEach((leg) => {
+        const row = document.createElement("div");
+        row.className = "leg-watch";
+        const entry = leg.entryPx != null ? leg.entryPx : leg.markPx;
+        row.textContent =
+          (leg.side === "short" ? "\ud83d\udd3b" : "\ud83d\udd3a") +
+          " " +
+          leg.ticker +
+          " " +
+          (Number(leg.weight) || 0).toFixed(0) +
+          "% \u00b7 $" +
+          fmtPx(leg.livePx != null ? leg.livePx : leg.markPx) +
+          " (saved $" +
+          fmtPx(entry) +
+          ")";
+        det.appendChild(row);
+      });
+      el.appendChild(det);
+    });
+  }
+  getJson(apiBase() + "/api/portfolio")
+    .then((data) => paintPortfolio(data))
+    .catch(() => {
+      const grid = document.getElementById("portfolioGrid");
+      if (grid) grid.innerHTML = "<p class='muted'>Could not load portfolio.</p>";
+    });
+  getJson(apiBase() + "/api/baskets")
+    .then((data) => paintBasketsWatch(data.baskets || []))
+    .catch(() => {
+      const el = document.getElementById("basketsWatch");
+      if (el) el.innerHTML = "<p class='muted'>Could not load baskets.</p>";
+    });
   getJson(apiBase() + "/api/crypto")
     .then((data) => paintCrypto(data.results || []))
     .catch(() => {

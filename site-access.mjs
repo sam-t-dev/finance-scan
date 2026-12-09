@@ -26,8 +26,22 @@ export function isCryptoApiPath(pathname) {
   return pathname === "/api/crypto" || pathname.startsWith("/api/crypto/");
 }
 
+export function isBasketsApiPath(pathname) {
+  return pathname === "/api/baskets" || pathname.startsWith("/api/baskets/");
+}
+
+export function isPortfolioApiPath(pathname) {
+  return pathname === "/api/portfolio" || pathname.startsWith("/api/portfolio/");
+}
+
 export function scanOrJournalApi(pathname) {
-  return isScanApiPath(pathname) || isJournalApiPath(pathname) || isCryptoApiPath(pathname);
+  return (
+    isScanApiPath(pathname) ||
+    isJournalApiPath(pathname) ||
+    isCryptoApiPath(pathname) ||
+    isBasketsApiPath(pathname) ||
+    isPortfolioApiPath(pathname)
+  );
 }
 
 function jsonErr(status, obj) {
@@ -55,6 +69,9 @@ export async function enforceSiteAccess(req, url, env, authorizeBearer) {
 
   if (scanOrJournalApi(path)) {
     if (authorizeBearer(req, env)) return null;
+    const jwt = req.headers.get("Cf-Access-Jwt-Assertion");
+    const verdict = await verifyAccessJwt(jwt, env);
+    if (verdict.ok) return null;
     if (method === "GET") return requireAccessJwt(req, env);
     return jsonErr(401, { error: "Unauthorized" });
   }
