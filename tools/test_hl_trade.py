@@ -1,10 +1,24 @@
 import os
 import sys
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, os.path.dirname(__file__))
 import hl_trade  # noqa: E402
+
+
+def _sl_order(coin: str, side: str) -> dict:
+    return {
+        "coin": coin,
+        "side": side,
+        "sz": "1",
+        "reduceOnly": True,
+        "orderType": "Stop Market",
+        "tpsl": "sl",
+        "isTrigger": True,
+        "triggerPx": "90",
+    }
 
 
 class TestHlTrade(unittest.TestCase):
@@ -337,6 +351,185 @@ class TestHlTrade(unittest.TestCase):
         self.assertEqual(out["spot"]["usdcTotal"], 10000)
         self.assertEqual(len(out["openPositions"]), 1)
         self.assertEqual(len(out["restingTriggerOrders"]), 2)
+
+    def test_action_log_no_secrets(self):
+        plan = {
+            "ok": True,
+            "coin": "BTC",
+            "side": "long",
+            "size": 1.0,
+            "entry_limit": 100.0,
+            "stop": 90.0,
+            "target": 120.0,
+            "max_leverage": 5,
+            "sz_decimals": 4,
+            "account_value": 10_000,
+        }
+        ex = MagicMock()
+        ex.update_leverage.return_value = {"status": "ok"}
+        ex.order.return_value = {
+            "status": "ok",
+            "response": {"data": {"statuses": [{"filled": {"totalSz": "1", "avgPx": "100"}}]}},
+        }
+        secret = "deadbeef_secret_key_material"
+        with tempfile.TemporaryDirectory() as tmp:
+            log_file = os.path.join(tmp, "actions.log")
+            with patch.dict(os.environ, {"HL_ACTION_LOG": log_file, "HL_MAINNET_API_WALLET_KEY": secret}, clear=False):
+                hl_trade.execute_trade(plan, dry_run=False, exchange=ex, log_path=log_file)
+            with open(log_file, encoding="utf-8") as fh:
+                blob = fh.read()
+            self.assertIn("update_leverage", blob)
+            self.assertNotIn(secret, blob)
+
+    def test_stop_valid_for_mark(self):
+        self.assertTrue(hl_trade.stop_valid_for_mark("long", 90, 100))
+        self.assertFalse(hl_trade.stop_valid_for_mark("long", 110, 100))
+        self.assertTrue(hl_trade.stop_valid_for_mark("short", 110, 100))
+        self.assertFalse(hl_trade.stop_valid_for_mark("short", 90, 100))
+
+
+class TestRestoreStops(unittest.TestCase):
+    def _info_long_nvda(self, *, with_sl: bool = False):
+        info = MagicMock()
+
+        def user_state(_addr, dex):
+            if dex == hl_trade.HIP3_DEX:
+                return {
+                    "assetPositions": [
+                        {"position": {"coin": "xyz:NVDA", "szi": "2", "entryPx": "100"}},
+                    ],
+                }
+            return {"assetPositions": []}
+
+        info.user_state.side_effect = user_state
+        orders = [_sl_order("xyz:NVDA", "A")] if with_sl else []
+        info.frontend_open_orders.return_value = orders
+        info.post.return_value = [
+            {"universe": [{"name": "xyz:NVDA", "szDecimals": 2, "maxLeverage": 10}]},
+            [{"markPx": "100"}],
+        ]
+        return info
+
+    def test_restore_missing_sl(self):
+        info = self._info_long_nvda(with_sl=False)
+        journal = [
+            {
+                "id": 7,
+                "status": "open",
+                "market": "stock",
+                "ticker": "NVDA",
+                "side": "long",
+                "stop": 88,
+                "notes": "orig",
+            }
+        ]
+        ex = MagicMock()
+        ex.order.return_value = {
+            "status": "ok",
+            "response": {"data": {"statuses": [{"resting": {"oid": 4242}}]}},
+        }
+        patches = []
+
+        def patcher(trade_id, body):
+            patches.append((trade_id, body))
+            return 200, {"trade": {}}
+
+        with tempfile.TemporaryDirectory() as tmp:
+            log_file = os.path.join(tmp, "actions.log")
+            out = hl_trade.restore_stops(
+                info,
+                "0xabc",
+                dry_run=False,
+                exchange=ex,
+                journal_trades=journal,
+                journal_patcher=patcher,
+                log_path=log_file,
+            )
+        self.assertEqual(out["checked"], ["xyz:NVDA"])
+        self.assertEqual(len(out["restored"]), 1)
+        self.assertEqual(out["restored"][0]["coin"], "xyz:NVDA")
+        self.assertEqual(out["restored"][0]["oid"], 4242)
+        self.assertEqual(out["refused"], [])
+        ex.order.assert_called_once()
+        self.assertTrue(ex.order.call_args.kwargs.get("reduce_only"))
+        self.assertEqual(patches[0][0], 7)
+        self.assertIn("SL restored", patches[0][1]["notes"])
+        self.assertEqual(patches[0][1]["sl_oid"], "4242")
+
+    def test_skips_when_sl_exists(self):
+        info = self._info_long_nvda(with_sl=True)
+        ex = MagicMock()
+        out = hl_trade.restore_stops(
+            info,
+            "0xabc",
+            dry_run=False,
+            exchange=ex,
+            journal_trades=[],
+        )
+        self.assertEqual(out["checked"], ["xyz:NVDA"])
+        self.assertEqual(out["restored"], [])
+        ex.order.assert_not_called()
+
+    def test_refuses_invalid_stop(self):
+        info = self._info_long_nvda(with_sl=False)
+        journal = [
+            {
+                "id": 1,
+                "status": "open",
+                "market": "stock",
+                "ticker": "NVDA",
+                "side": "long",
+                "stop": 105,
+                "notes": "",
+            }
+        ]
+        ex = MagicMock()
+        out = hl_trade.restore_stops(
+            info,
+            "0xabc",
+            dry_run=False,
+            exchange=ex,
+            journal_trades=journal,
+        )
+        self.assertEqual(out["restored"], [])
+        self.assertEqual(out["refused"][0]["reason"], "no_valid_journal_stop")
+        ex.order.assert_not_called()
+
+    def test_refuses_missing_journal(self):
+        info = self._info_long_nvda(with_sl=False)
+        ex = MagicMock()
+        out = hl_trade.restore_stops(
+            info,
+            "0xabc",
+            dry_run=False,
+            exchange=ex,
+            journal_trades=[],
+        )
+        self.assertEqual(out["refused"][0]["reason"], "no_valid_journal_stop")
+
+    def test_dry_run_places_nothing(self):
+        info = self._info_long_nvda(with_sl=False)
+        journal = [
+            {
+                "id": 2,
+                "status": "open",
+                "market": "stock",
+                "ticker": "NVDA",
+                "side": "long",
+                "stop": 88,
+            }
+        ]
+        ex = MagicMock()
+        out = hl_trade.restore_stops(
+            info,
+            "0xabc",
+            dry_run=True,
+            exchange=ex,
+            journal_trades=journal,
+        )
+        self.assertEqual(out["checked"], ["xyz:NVDA"])
+        self.assertEqual(out["restored"], [])
+        ex.order.assert_not_called()
 
 
 if __name__ == "__main__":
