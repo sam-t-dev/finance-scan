@@ -23,3 +23,8 @@ Each wide box shows the ticker and name, and the last price with today's change 
 A stocks scan stays in this browser for 24 hours, with how old it is, so closing the tab does not clear it. Scan runs a fresh one. Search is the text field only and lists matches after 3 characters. A stock page has a zoomable chart, the loose, tight, technical, confidence, size, event, and news lines, and a Yahoo Finance link. When a recent headline is the kind that caps size, one line says so from the headline alone.
 
 Screen only. Not advice.
+
+## Trading docs
+
+- [Strategy rules (mandate + L1–L7)](docs/STRATEGY.md)
+- [Finance Bro handoff note](docs/HANDOFF.md)
