@@ -8,16 +8,33 @@ sys.path.insert(0, os.path.dirname(__file__))
 import hl_trade  # noqa: E402
 
 
-def _sl_order(coin: str, side: str) -> dict:
-    return {
+def _sl_order(coin: str, side: str, *, tpsl=None) -> dict:
+    o = {
         "coin": coin,
         "side": side,
         "sz": "1",
         "reduceOnly": True,
         "orderType": "Stop Market",
-        "tpsl": "sl",
         "isTrigger": True,
         "triggerPx": "90",
+    }
+    if tpsl is not None:
+        o["tpsl"] = tpsl
+    return o
+
+
+def _live_sl_order(coin: str, side: str, trigger_px: str, oid: int) -> dict:
+    """Mirror Hyperliquid frontendOpenOrders payloads (tpsl omitted / null)."""
+    return {
+        "coin": coin,
+        "side": side,
+        "sz": "0.5",
+        "reduceOnly": True,
+        "orderType": "Stop Market",
+        "tpsl": None,
+        "isTrigger": True,
+        "triggerPx": trigger_px,
+        "oid": oid,
     }
 
 
@@ -387,6 +404,43 @@ class TestHlTrade(unittest.TestCase):
         self.assertTrue(hl_trade.stop_valid_for_mark("short", 110, 100))
         self.assertFalse(hl_trade.stop_valid_for_mark("short", 90, 100))
 
+    def test_resting_sl_order_classify_tpsl_none(self):
+        sl = _live_sl_order("BTC", "A", "90000", 1)
+        self.assertTrue(hl_trade.is_resting_sl_order(sl, "BTC", "A"))
+        tp = {
+            "coin": "BTC",
+            "side": "A",
+            "reduceOnly": True,
+            "orderType": "Take Profit Market",
+            "tpsl": None,
+            "isTrigger": True,
+        }
+        self.assertFalse(hl_trade.is_resting_sl_order(tp, "BTC", "A"))
+        self.assertTrue(hl_trade.is_take_profit_market_order(tp))
+
+    def test_account_summary_trigger_role_without_tpsl(self):
+        info = MagicMock()
+        info.user_state.return_value = {"marginSummary": {"accountValue": "0"}, "assetPositions": []}
+        info.spot_user_state.return_value = {"balances": []}
+        info.query_user_abstraction_state.return_value = "disabled"
+        info.frontend_open_orders.return_value = [
+            _live_sl_order("ETH", "B", "3200", 99),
+            {
+                "coin": "SOL",
+                "side": "B",
+                "reduceOnly": True,
+                "orderType": "Take Profit Market",
+                "tpsl": None,
+                "isTrigger": True,
+                "triggerPx": "250",
+                "oid": 100,
+            },
+        ]
+        out = hl_trade.build_account_summary(info, "0xabc")
+        roles = [t["role"] for t in out["restingTriggerOrders"]]
+        self.assertIn("sl", roles)
+        self.assertIn("tp", roles)
+
 
 class TestRestoreStops(unittest.TestCase):
     def _info_long_nvda(self, *, with_sl: bool = False):
@@ -467,6 +521,56 @@ class TestRestoreStops(unittest.TestCase):
             journal_trades=[],
         )
         self.assertEqual(out["checked"], ["xyz:NVDA"])
+        self.assertEqual(out["restored"], [])
+        ex.order.assert_not_called()
+
+    def test_skips_when_sl_exists_tpsl_none(self):
+        info = self._info_long_nvda(with_sl=False)
+        info.frontend_open_orders.return_value = [_live_sl_order("xyz:NVDA", "A", "88", 1)]
+        ex = MagicMock()
+        out = hl_trade.restore_stops(
+            info,
+            "0xabc",
+            dry_run=False,
+            exchange=ex,
+            journal_trades=[
+                {
+                    "id": 1,
+                    "status": "open",
+                    "market": "stock",
+                    "ticker": "NVDA",
+                    "side": "long",
+                    "stop": 88,
+                }
+            ],
+        )
+        self.assertEqual(out["restored"], [])
+        ex.order.assert_not_called()
+
+    def test_duplicate_resting_sl_counts_as_has_sl(self):
+        info = MagicMock()
+
+        def user_state(_addr, dex):
+            if dex == hl_trade.MAIN_DEX:
+                return {
+                    "assetPositions": [{"position": {"coin": "BTC", "szi": "-1", "entryPx": "100000"}}],
+                }
+            return {"assetPositions": []}
+
+        info.user_state.side_effect = user_state
+        info.frontend_open_orders.return_value = [
+            _live_sl_order("BTC", "B", "105000", 1),
+            _live_sl_order("BTC", "B", "104000", 2),
+        ]
+        self.assertTrue(hl_trade.has_resting_sl(info, "0xabc", "BTC", "", -1.0))
+        ex = MagicMock()
+        out = hl_trade.restore_stops(
+            info,
+            "0xabc",
+            dry_run=False,
+            exchange=ex,
+            journal_trades=[{"id": 1, "status": "open", "market": "crypto", "ticker": "BTC", "side": "short", "stop": 105000}],
+        )
         self.assertEqual(out["restored"], [])
         ex.order.assert_not_called()
 
