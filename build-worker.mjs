@@ -8,6 +8,7 @@ const files = {
   "rules.html": "text/html; charset=utf-8",
   "styles.css": "text/css; charset=utf-8",
   "board.js": "text/javascript; charset=utf-8",
+  "scan-scoring.browser.js": "text/javascript; charset=utf-8",
   "scan-logic.js": "text/javascript; charset=utf-8",
   "rules-page.js": "text/javascript; charset=utf-8",
   "journal.html": "text/html; charset=utf-8",
