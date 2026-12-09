@@ -22,6 +22,7 @@ const ROUTES = {
   "/index.html": "index.html",
   "/": "index.html",
   "/board.js": "board.js",
+  "/scan-scoring.browser.js": "scan-scoring.browser.js",
   "/scan-logic.js": "scan-logic.js",
   "/styles.css": "styles.css",
   "/rules.html": "rules.html",
