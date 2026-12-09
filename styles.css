@@ -132,6 +132,32 @@ label span { display:block; color:var(--muted); font-size:12px; margin-bottom:4p
 @media (min-width:640px) { .crypto-grid { grid-template-columns:repeat(3,1fr); } }
 .src { color:var(--muted); font-weight:400; letter-spacing:0; text-transform:none; margin-left:4px; }
 
+.portfolio-board { margin-bottom:14px; padding:14px; }
+.portfolio-grid { display:grid; gap:10px; }
+.portfolio-pos { border:1px solid var(--line); border-radius:12px; padding:10px 12px; background:var(--bg); }
+.pf-head { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:15px; }
+.pf-head b { font-size:16px; }
+.pf-badge { font-size:10px; font-weight:700; padding:2px 6px; border-radius:6px; background:#c62828; color:#fff; }
+.pf-meta { font-size:12px; color:var(--muted); margin-top:6px; line-height:1.4; }
+.pf-av { font-size:22px; font-weight:700; margin:8px 0; font-variant-numeric:tabular-nums; }
+.baskets-watch { margin-top:12px; }
+.basket-watch { border:1px solid var(--line); border-radius:10px; margin-top:8px; padding:8px 10px; }
+.basket-watch summary { cursor:pointer; font-weight:650; list-style:none; }
+.basket-watch summary::-webkit-details-marker { display:none; }
+.leg-watch { font-size:12px; color:var(--muted); padding:4px 0; border-top:1px solid var(--line); }
+.leg-watch:first-of-type { border-top:0; }
+
+.baskets-shell textarea, .baskets-shell input[type=number] { width:100%; box-sizing:border-box; margin:8px 0; padding:10px; border-radius:10px; border:1px solid var(--line); background:var(--bg); color:var(--text); }
+.baskets-label { font-size:12px; color:var(--muted); }
+.baskets-prompt .primary { width:100%; margin-top:6px; }
+.leg-row { padding:10px 0; border-bottom:1px solid var(--line); }
+.leg-bar { height:6px; background:var(--line); border-radius:4px; overflow:hidden; margin:6px 0; }
+.leg-bar span { display:block; height:100%; background:var(--accent); }
+.leg-meta { display:flex; justify-content:space-between; font-size:12px; }
+.baskets-actions { display:flex; gap:8px; margin-top:10px; }
+.baskets-actions .primary, .baskets-actions .ghost { flex:1; }
+.plan-line { font-size:13px; padding:4px 0; }
+
 .ruleblock { font-size: 11px; line-height: 1.35; text-align: left; text-transform: none; letter-spacing: 0; font-weight: 400; }
 .ruletitle { font-weight: 700; font-size: 10px; letter-spacing: .06em; margin-bottom: 2px; color: var(--muted); }
 .ruleline { white-space: normal; word-break: break-word; }

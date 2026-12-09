@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Generated baskets</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="journal-body baskets-body">
+  <header class="top">
+    <button type="button" id="menuBtn" class="burger" aria-label="Menu"><span></span><span></span><span></span></button>
+    <a class="brand" href="index.html">SCAN</a>
+    <span class="journal-title">🧺 Baskets</span>
+  </header>
+  <div id="nav" class="nav">
+    <a href="index.html">Scan</a>
+    <a href="index.html?cat=Stocks">Stocks</a>
+    <a href="journal.html">📓 Journal</a>
+    <a href="baskets.html">🧺 Baskets</a>
+    <button type="button" id="themeBtn">Light</button>
+    <a href="rules.html">Settings</a>
+    <a href="about.html">About</a>
+  </div>
+  <main class="journal-shell baskets-shell">
+    <section class="card baskets-prompt">
+      <label class="baskets-label" for="prompt">Theme prompt</label>
+      <textarea id="prompt" rows="3" placeholder="e.g. Citrini post-quantum cryptography basket"></textarea>
+      <button type="button" id="generateBtn" class="primary">✨ Generate</button>
+      <p class="muted journal-foot" id="genMsg"></p>
+    </section>
+    <section id="draftCard" class="card baskets-draft" hidden></section>
+    <section class="card">
+      <div class="wide-head"><span class="htitle">📋 Saved</span></div>
+      <div id="savedList"></div>
+    </section>
+    <section class="card baskets-plan">
+      <div class="wide-head"><span class="htitle">📐 Trade plan</span><span class="muted">read-only · 5× max lev</span></div>
+      <label class="baskets-label" for="accountVal">Account value (USD)</label>
+      <input id="accountVal" type="number" inputmode="decimal" placeholder="10000" />
+      <div id="planOut" class="muted">Enter account size to preview notionals.</div>
+    </section>
+  </main>
+  <script src="baskets-page.js"></script>
+</body>
+</html>

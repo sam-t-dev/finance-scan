@@ -12,6 +12,8 @@ const files = {
   "rules-page.js": "text/javascript; charset=utf-8",
   "journal.html": "text/html; charset=utf-8",
   "journal-page.js": "text/javascript; charset=utf-8",
+  "baskets.html": "text/html; charset=utf-8",
+  "baskets-page.js": "text/javascript; charset=utf-8",
   "universe.json": "application/json; charset=utf-8"
 };
 const entries = Object.entries(files).map(([name, mime]) => {

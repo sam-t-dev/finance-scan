@@ -9,6 +9,8 @@ import {
   requireScanBodyTickers,
 } from "./scan-api.mjs";
 import { handleJournalRequest } from "./journal-api.mjs";
+import { handleBasketsRequest } from "./baskets-api.mjs";
+import { handlePortfolioRequest } from "./portfolio-api.mjs";
 import { enforceSiteAccess } from "./site-access.mjs";
 import { handleScanBegin } from "./scan-begin.mjs";
 import { handleCryptoRequest } from "./crypto-scan-api.mjs";
@@ -30,6 +32,9 @@ const ROUTES = {
   "/journal.html": "journal.html",
   "/journal": "journal.html",
   "/journal-page.js": "journal-page.js",
+  "/baskets.html": "baskets.html",
+  "/baskets": "baskets.html",
+  "/baskets-page.js": "baskets-page.js",
   "/universe.json": "universe.json"
 };
 
@@ -58,7 +63,7 @@ function release(ip) {
 const cors = {
   "Access-Control-Allow-Origin": ALLOW_ORIGIN,
   "Access-Control-Allow-Headers": "content-type, authorization",
-  "Access-Control-Allow-Methods": "GET,OPTIONS,POST,PATCH",
+  "Access-Control-Allow-Methods": "GET,OPTIONS,POST,PATCH,DELETE",
 };
 const QUOTE_MODULES = "price,summaryDetail,defaultKeyStatistics,financialData,earningsHistory,calendarEvents,earnings";
 
@@ -182,6 +187,14 @@ const app = {
 
     if (url.pathname.startsWith("/api/journal")) {
       return handleJournalRequest(req, url, env, cors);
+    }
+
+    if (url.pathname.startsWith("/api/baskets")) {
+      return handleBasketsRequest(req, url, env, cors, { ipOf });
+    }
+
+    if (url.pathname.startsWith("/api/portfolio")) {
+      return handlePortfolioRequest(req, url, env, cors);
     }
 
     if (url.pathname === "/api/crypto") {

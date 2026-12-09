@@ -5,7 +5,7 @@
   "scripts": {
     "build:worker": "node build-worker.mjs",
     "build:scoring": "node scripts/build-scoring-browser.mjs",
-    "test": "node test-scan.mjs && node test-scoring-parity.mjs && node test-scan-api.mjs && node test-scan-stops.mjs && node test-journal.mjs && node test-crypto-scan.mjs",
+    "test": "node test-scan.mjs && node test-scoring-parity.mjs && node test-scan-api.mjs && node test-scan-stops.mjs && node test-journal.mjs && node test-crypto-scan.mjs && node test-baskets.mjs && node test-portfolio.mjs",
     "test:python": "python3 -m unittest discover -s tools -p 'test_*.py'"
   }
 }
