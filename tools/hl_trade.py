@@ -521,14 +521,28 @@ def stop_valid_for_mark(side: str, stop: float, mark: float) -> bool:
     return stop < mark
 
 
+def is_take_profit_market_order(order: Dict[str, Any]) -> bool:
+    if str(order.get("orderType") or "") == "Take Profit Market":
+        return True
+    return str(order.get("tpsl") or "").lower() == "tp"
+
+
+def is_stop_market_order(order: Dict[str, Any]) -> bool:
+    if is_take_profit_market_order(order):
+        return False
+    order_type = str(order.get("orderType") or "")
+    tpsl = str(order.get("tpsl") or "").lower()
+    if order_type == "Stop Market":
+        return not tpsl or tpsl == "sl"
+    return tpsl == "sl"
+
+
 def is_resting_sl_order(order: Dict[str, Any], coin: str, close_side: str) -> bool:
     if order.get("coin") != coin:
         return False
     if not order.get("reduceOnly"):
         return False
-    if order.get("orderType") != "Stop Market":
-        return False
-    if str(order.get("tpsl") or "").lower() != "sl":
+    if not is_stop_market_order(order):
         return False
     if not (order.get("isTrigger") or order.get("isPositionTpsl")):
         return False
@@ -878,6 +892,7 @@ def build_account_summary(info: Any, address: str) -> Dict[str, Any]:
         for o in info.frontend_open_orders(address, dex) or []:
             if not (o.get("isTrigger") or o.get("isPositionTpsl")):
                 continue
+            role = "tp" if is_take_profit_market_order(o) else ("sl" if is_stop_market_order(o) else None)
             triggers_out.append(
                 {
                     "dex": label,
@@ -888,6 +903,8 @@ def build_account_summary(info: Any, address: str) -> Dict[str, Any]:
                     "orderType": o.get("orderType"),
                     "triggerCondition": o.get("triggerCondition"),
                     "reduceOnly": o.get("reduceOnly"),
+                    "tpsl": o.get("tpsl"),
+                    "role": role,
                     "oid": o.get("oid"),
                 }
             )
